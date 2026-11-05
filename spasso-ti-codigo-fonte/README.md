@@ -1,4 +1,4 @@
-# Spasso TI — versão 0.3
+# Spasso TI — versão 0.4
 
 Projeto completo: painel com a logo do Grupo Spasso, inventário, mapa, gestão de usuários, API, PostgreSQL/PostGIS e agente Windows com consentimento.
 
@@ -46,7 +46,7 @@ HTTP é permitido pelo agente apenas em loopback, com ALLOW_HTTP_LOOPBACK=true. 
 
 ## Precisão e disponibilidade
 
-A posição é obtida pelas APIs oficiais do Windows, sem alterar permissões. Apenas medições Wi-Fi, celular ou satélite são aceitas; origem padrão/manual, IP, desconhecida e posição intencionalmente reduzida são informadas como indisponíveis.
+A posição é obtida pelas APIs oficiais do Windows, sem alterar permissões. Wi-Fi, celular e satélite são aceitos com consentimento. Estimativas por IP ou precisão reduzida exigem autorização adicional na janela e são identificadas como aproximadas. Posições manuais e de origem desconhecida são descartadas.
 
 O círculo representa o raio horizontal informado pelo Windows. Não garante endereço, sala, andar ou posição exata. A tela distingue horário de medição, tentativa e recebimento pelo servidor. Sem localização, mostra o motivo e mantém a última posição válida com sua data original. Nenhuma coordenada de demonstração é criada.
 
@@ -79,3 +79,7 @@ O mapa utiliza Leaflet e tiles OpenStreetMap: o navegador envia IP e área consu
 ## Cadastro rápido pelo AnyDesk
 
 Clique em Cadastro rápido no portal, gere um link temporário e cole no agente portátil aberto no PC de destino. O nome da máquina é cadastrado automaticamente, sem editar .env. Detalhes: docs/CADASTRO-RAPIDO.md.
+
+## Diagnóstico de localização
+
+O agente 0.4 mostra origem/precisão/horário do Windows e permite autorizar estimativas aproximadas por IP ou precisão reduzida. Posições manuais/desconhecidas continuam bloqueadas. Veja docs/LOCALIZACAO-WINDOWS.md.

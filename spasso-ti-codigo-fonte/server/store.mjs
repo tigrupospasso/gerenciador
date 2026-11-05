@@ -28,13 +28,14 @@ export class PgStore {
         id uuid PRIMARY KEY, fields jsonb NOT NULL, token_hash text UNIQUE,
         status text NOT NULL DEFAULT 'never', observed_at timestamptz, received_at timestamptz,
         position ${this.geo}.geography(Point,4326), accuracy double precision, measured_at timestamptz);
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS position_source text;
       CREATE UNIQUE INDEX IF NOT EXISTS devices_asset_tag ON devices ((fields->>'assetTag'));
       CREATE INDEX IF NOT EXISTS devices_position ON devices USING gist(position);
       ALTER TABLE devices ENABLE ROW LEVEL SECURITY;`);
   }
   async list() {
-    const {rows}=await this.pool.query(`SELECT id,fields,status,observed_at,received_at,${this.geo}.ST_Y(position::${this.geo}.geometry) lat,${this.geo}.ST_X(position::${this.geo}.geometry) lon,accuracy,measured_at FROM devices ORDER BY fields->>'name'`);
-    return rows.map(r=>({id:r.id,...r.fields,status:r.status,observedAt:r.observed_at?.toISOString()??null,receivedAt:r.received_at?.toISOString()??null,location:r.measured_at?{latitude:r.lat,longitude:r.lon,accuracyMeters:r.accuracy,measuredAt:r.measured_at.toISOString()}:null}));
+    const {rows}=await this.pool.query(`SELECT id,fields,status,observed_at,received_at,${this.geo}.ST_Y(position::${this.geo}.geometry) lat,${this.geo}.ST_X(position::${this.geo}.geometry) lon,accuracy,measured_at,position_source FROM devices ORDER BY fields->>'name'`);
+    return rows.map(r=>({id:r.id,...r.fields,status:r.status,observedAt:r.observed_at?.toISOString()??null,receivedAt:r.received_at?.toISOString()??null,location:r.measured_at?{latitude:r.lat,longitude:r.lon,accuracyMeters:r.accuracy,measuredAt:r.measured_at.toISOString(),source:r.position_source??'Legacy'}:null}));
   }
   async create(fields, tokenHash) { const id=randomUUID(); await this.pool.query('INSERT INTO devices(id,fields,token_hash) VALUES($1,$2,$3)',[id,fields,tokenHash]); return {id,...fields}; }
   async rotate(id, t) {return (await this.pool.query('UPDATE devices SET token_hash=$2 WHERE id=$1',[id,t])).rowCount>0;}
@@ -46,8 +47,9 @@ export class PgStore {
       observed_at=GREATEST(observed_at,$3),
       position=CASE WHEN $5::timestamptz IS NOT NULL AND (measured_at IS NULL OR $5>=measured_at) THEN ${this.geo}.ST_SetSRID(${this.geo}.ST_MakePoint($6,$7),4326)::${this.geo}.geography ELSE position END,
       accuracy=CASE WHEN $5::timestamptz IS NOT NULL AND (measured_at IS NULL OR $5>=measured_at) THEN $8 ELSE accuracy END,
+      position_source=CASE WHEN $5::timestamptz IS NOT NULL AND (measured_at IS NULL OR $5>=measured_at) THEN $9 ELSE position_source END,
       measured_at=GREATEST(measured_at,$5)
-      WHERE token_hash=$1`,[t,r.receivedAt,r.observedAt,r.status,l?.measuredAt??null,l?.longitude??null,l?.latitude??null,l?.accuracyMeters??null])).rowCount>0;
+      WHERE token_hash=$1`,[t,r.receivedAt,r.observedAt,r.status,l?.measuredAt??null,l?.longitude??null,l?.latitude??null,l?.accuracyMeters??null,l?.source??null])).rowCount>0;
   }
   async close(){await this.pool.end();}
 }

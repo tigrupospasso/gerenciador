@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private int interval = 60;
     private Task? loop;
     private long generation;
+    private sealed record AgentCapabilities(bool LocationSources);
     private readonly string userConfig = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpassoTI", "agent.env");
     public MainWindow() {
         InitializeComponent(); ComputerName.Text = "Este computador: " + Environment.MachineName;
@@ -47,12 +48,23 @@ public partial class MainWindow : Window
         if (loop is { IsCompleted: false }) return;
         if (Consent.IsChecked != true) { State.Text = "Autorize o envio antes de iniciar."; return; }
         try { LoadConfig(); } catch (Exception ex) { State.Text = ex.Message; return; }
+        var allowApproximate = Approximate.IsChecked == true;
+        if (allowApproximate) {
+            StartButton.IsEnabled = false; Approximate.IsEnabled = false; Consent.IsEnabled = false;
+            try {
+                var capabilities = await http.GetFromJsonAsync<AgentCapabilities>(new Uri(endpoint!, "capabilities"));
+                if (capabilities?.LocationSources != true) throw new Exception();
+            } catch {
+                State.Text = "Para enviar estimativas, atualize o portal para a versão 0.4 e confira a conexão. O portal precisa identificar a origem da posição.";
+                StartButton.IsEnabled = true; Approximate.IsEnabled = true; Consent.IsEnabled = true; return;
+            }
+        }
         running?.Dispose(); running = new(); var ct = running.Token; var current = ++generation;
-        StartButton.IsEnabled = false; StopButton.IsEnabled = true; Consent.IsEnabled = false;
-        loop = RunAsync(ct, current);
-        try { await loop; } finally { if (current == generation) { StartButton.IsEnabled = true; StopButton.IsEnabled = false; Consent.IsEnabled = true; } }
+        StartButton.IsEnabled = false; StopButton.IsEnabled = true; Consent.IsEnabled = false; Approximate.IsEnabled = false;
+        loop = RunAsync(ct, current, allowApproximate);
+        try { await loop; } finally { if (current == generation) { StartButton.IsEnabled = true; StopButton.IsEnabled = false; Consent.IsEnabled = true; Approximate.IsEnabled = true; } }
     }
-    private async Task RunAsync(CancellationToken ct, long current)
+    private async Task RunAsync(CancellationToken ct, long current, bool allowApproximate)
     {
         try {
             // Called by a foreground button on the UI thread, as required by Windows.
@@ -63,20 +75,24 @@ public partial class MainWindow : Window
                 State.Text = "Localização não autorizada/disponível. Use Permissões do Windows e tente novamente.";
                 await SendAsync(new { status, observedAt = DateTimeOffset.UtcNow }, ct); return;
             }
-            var locator = new Geolocator { DesiredAccuracy = PositionAccuracy.Default };
+            var locator = new Geolocator { DesiredAccuracy = PositionAccuracy.High };
             while (!ct.IsCancellationRequested) {
                 object payload;
                 try {
                     var position = await locator.GetGeopositionAsync(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(25));
                     ct.ThrowIfCancellationRequested();
                     var c = position.Coordinate;
-                    // Default, obfuscated, IP-derived and unknown sources are not accepted as an actual fix.
-                    if (c.PositionSource is not (PositionSource.WiFi or PositionSource.Satellite or PositionSource.Cellular)) {
+                    var source = c.PositionSource;
+                    var approximate = source is PositionSource.IPAddress or PositionSource.Obfuscated;
+                    var measuredSource = source is PositionSource.WiFi or PositionSource.Satellite or PositionSource.Cellular;
+                    var description = $"Origem: {source} · precisão informada: ±{c.Accuracy:F0} m · medição {c.Timestamp.LocalDateTime:g}.";
+                    // A manually configured/default point or unknown origin is never presented as the PC's location.
+                    if (!measuredSource && !(allowApproximate && approximate)) {
                         payload = new { status = "unavailable", observedAt = DateTimeOffset.UtcNow };
-                        State.Text = "Windows não forneceu uma medição Wi-Fi, celular ou satélite. Coordenadas não enviadas.";
+                        State.Text = description + (approximate ? " Estimativa não enviada. Para autorizar, pare e marque a opção de estimativa aproximada." : " Posição manual ou origem desconhecida: coordenadas não enviadas.");
                     } else {
-                        payload = new { status = "available", observedAt = DateTimeOffset.UtcNow, measuredAt = c.Timestamp, latitude = c.Point.Position.Latitude, longitude = c.Point.Position.Longitude, accuracyMeters = c.Accuracy };
-                        State.Text = $"Localização do Windows · precisão ±{c.Accuracy:F0} m · medição {c.Timestamp.LocalDateTime:g}";
+                        payload = new { status = "available", observedAt = DateTimeOffset.UtcNow, measuredAt = c.Timestamp, latitude = c.Point.Position.Latitude, longitude = c.Point.Position.Longitude, accuracyMeters = c.Accuracy, source = source.ToString() };
+                        State.Text = (approximate ? "ESTIMATIVA APROXIMADA. " : "Localização fornecida pelo Windows. ") + description;
                     }
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex) {

@@ -30,6 +30,7 @@ export async function createApp(config, store) {
       if(path.startsWith('/api/')) {
         if(!limit('all:'+req.socket.remoteAddress,600))return send(429,{error:'Limite de requisições.'});
         if(method!=='GET' && !['/api/agent/report','/api/agent/enroll'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.4',locationSources:true});
         if(path==='/api/agent/enroll' && method==='POST'){
           if(!limit('enroll:'+req.socket.remoteAddress,15))return send(429,{error:'Aguarde um minuto antes de tentar vincular novamente.'});
           const b=await body();const result=await enrollments.redeem(b.code,b);

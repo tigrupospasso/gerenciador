@@ -5,6 +5,7 @@
     <TextBlock x:Name="ComputerName" Margin="0,12,0,0" FontWeight="SemiBold"/>
     <TextBlock Margin="0,20,0,12" TextWrapping="Wrap" Text="Este aplicativo envia a localização e a precisão fornecidas pelo Windows ao TI da empresa. A coleta ocorre somente enquanto esta janela está aberta e você autorizar. Fechar encerra o agente. Não envia histórico de navegação, arquivos nem redes Wi-Fi."/>
     <CheckBox x:Name="Consent" Margin="0,8"><TextBlock TextWrapping="Wrap" Text="Estou ciente e autorizo o cadastro dos dados deste PC e o envio da localização permitida pelo Windows."/></CheckBox>
+    <CheckBox x:Name="Approximate" Margin="0,8"><TextBlock TextWrapping="Wrap" Text="Também autorizo enviar estimativa aproximada do Windows (IP ou precisão reduzida), identificada como aproximada no mapa."/></CheckBox>
     <Border x:Name="PairPanel" Background="#EEF3F9" Padding="18" Margin="0,14,0,0" CornerRadius="8"><StackPanel>
       <TextBlock Text="Primeiro acesso: vincular ao portal" FontSize="17" FontWeight="SemiBold"/>
       <TextBlock Margin="0,10" TextWrapping="Wrap" Text="No portal, clique em Cadastro rápido e gere um link. Cole abaixo para identificar e cadastrar este computador automaticamente."/>

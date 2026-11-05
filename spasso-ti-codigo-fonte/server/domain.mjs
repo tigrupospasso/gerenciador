@@ -25,7 +25,9 @@ export function report(b, now = Date.now()) {
     if (![latitude,longitude,accuracyMeters].every(Number.isFinite) || Math.abs(latitude)>90 || Math.abs(longitude)>180 || accuracyMeters<=0 || accuracyMeters>20040000) throw Error('Coordenadas ou precisão inválidas.');
     const measured = timestamp(b.measuredAt);
     if (!Number.isFinite(measured) || measured>observed+120000 || measured<observed-86400000) throw Error('Horário da medição inválido.');
-    result.location = { latitude,longitude,accuracyMeters,measuredAt:new Date(measured).toISOString() };
+    const source=b.source??'Legacy';
+    if(!['WiFi','Satellite','Cellular','IPAddress','Obfuscated','Legacy'].includes(source))throw Error('Origem de localização não aceita. Posições manuais ou desconhecidas não são medições atuais.');
+    result.location = { latitude,longitude,accuracyMeters,measuredAt:new Date(measured).toISOString(),source };
   } else if (['latitude','longitude','accuracyMeters','measuredAt'].some(k=>b[k]!=null)) throw Error('Status sem localização não aceita coordenadas.');
   return result;
 }

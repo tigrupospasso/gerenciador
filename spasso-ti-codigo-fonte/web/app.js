@@ -1,6 +1,9 @@
 const $=s=>document.querySelector(s);
 let csrf='',devices=[],selected=null,map,layers,poll,me=null;
 const statuses={registered:'Agente vinculado; aguardando localização',never:'Ainda não se comunicou',available:'Localização disponível',denied:'Permissão negada',disabled:'Serviço de localização desativado',unavailable:'Localização indisponível',timeout:'Tempo de localização esgotado',error:'Erro ao consultar localização',paused:'Coleta pausada pelo usuário'};
+const sourceLabels={WiFi:'Wi-Fi',Satellite:'Satélite',Cellular:'Rede celular',IPAddress:'IP — estimativa de região',Obfuscated:'Windows — precisão reduzida',Legacy:'Não informada pelo agente anterior'};
+const approximate=l=>['IPAddress','Obfuscated'].includes(l?.source);
+const deviceStatus=d=>d.status==='available'&&approximate(d.location)?'Localização aproximada':statuses[d.status]??d.status;
 const time=v=>v?new Date(v).toLocaleString('pt-BR'):'—';
 function message(t){$('#message').textContent=t;}
 async function api(path,method='GET',body){
@@ -14,7 +17,7 @@ async function refresh(){devices=await api('/devices');render();}
 function render(){
   $('#stats').replaceChildren(...[['Cadastrados',devices.length],['Online',devices.filter(d=>d.online).length],['Offline / sem contato',devices.filter(d=>!d.online).length]].map(([label,n])=>{const el=node('div','','stat');el.append(node('b',n),node('span',label));return el;}));
   const q=$('#search').value.toLocaleLowerCase();const filtered=devices.filter(d=>[d.name,d.assetTag,d.owner].some(v=>v.toLocaleLowerCase().includes(q)));
-  $('#devices').replaceChildren(...filtered.map(d=>{const b=node('button','','device'+(selected===d.id?' selected':''));b.append(node('b',d.name),node('span',d.assetTag+' · '+(d.owner||'Sem responsável')),node('span',d.online?'● Online':'○ Offline / sem contato',d.online?'online':'offline'),node('span',statuses[d.status]??d.status));b.onclick=()=>{selected=d.id;render();};return b;}));
+  $('#devices').replaceChildren(...filtered.map(d=>{const b=node('button','','device'+(selected===d.id?' selected':''));b.append(node('b',d.name),node('span',d.assetTag+' · '+(d.owner||'Sem responsável')),node('span',d.online?'● Online':'○ Offline / sem contato',d.online?'online':'offline'),node('span',deviceStatus(d)));b.onclick=()=>{selected=d.id;render();};return b;}));
   if(!filtered.length)$('#devices').append(node('p',devices.length?'Nenhum resultado.':'Cadastre o primeiro notebook para começar.','empty'));
   const d=devices.find(d=>d.id===selected);$('#detail').replaceChildren();
   if(!map && window.L){map=L.map('map').setView([0,0],2);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);layers=L.layerGroup().addTo(map);}
@@ -22,8 +25,8 @@ function render(){
   if(layers){layers.clearLayers();for(const x of devices.filter(x=>x.location)){const l=x.location;L.circleMarker([l.latitude,l.longitude],{radius:7,color:x.online?'#0c3273':'#8a7a56',fillOpacity:1}).addTo(layers).bindTooltip(node('span',x.assetTag)).on('click',()=>{selected=x.id;render();});}}
   if(!d)return;
   $('#detail').append(node('h2',d.name));
-  for(const [label,value] of [['Patrimônio',d.assetTag],['Responsável',d.owner],['Fabricante / modelo',d.manufacturer+' '+d.model],['Série',d.serial],['Coleta',statuses[d.status]],['Último contato',time(d.receivedAt)],['Última tentativa no agente',time(d.observedAt)]])$('#detail').append(node('p',label+': '+(value||'—')));
-  if(d.location){const l=d.location;$('#detail').append(node('p',`Última posição: ${l.latitude.toFixed(6)}, ${l.longitude.toFixed(6)} · precisão ±${Math.round(l.accuracyMeters)} m`),node('p','Medição: '+time(l.measuredAt)));if(map){const c=L.circle([l.latitude,l.longitude],{radius:l.accuracyMeters,color:'#0c3273',weight:1,fillOpacity:.12}).addTo(layers);map.invalidateSize();map.fitBounds(c.getBounds(),{maxZoom:16,padding:[30,30]});$('#map-note').textContent='Última posição conhecida e raio de precisão informado pelo Windows.';}}
+  for(const [label,value] of [['Patrimônio',d.assetTag],['Responsável',d.owner],['Fabricante / modelo',d.manufacturer+' '+d.model],['Série',d.serial],['Coleta',deviceStatus(d)],['Último contato',time(d.receivedAt)],['Última tentativa no agente',time(d.observedAt)]])$('#detail').append(node('p',label+': '+(value||'—')));
+  if(d.location){const l=d.location;$('#detail').append(node('p','Origem: '+(sourceLabels[l.source]??sourceLabels.Legacy)),node('p',approximate(l)?'ESTIMATIVA APROXIMADA — pode indicar apenas uma região.':'Precisão e horário fornecidos pelo Windows.'),node('p',`Última posição: ${l.latitude.toFixed(6)}, ${l.longitude.toFixed(6)} · precisão ±${Math.round(l.accuracyMeters)} m`),node('p','Medição: '+time(l.measuredAt)));if(map){const c=L.circle([l.latitude,l.longitude],{radius:l.accuracyMeters,color:approximate(l)?'#b07b00':'#0c3273',weight:1,fillOpacity:.12}).addTo(layers);map.invalidateSize();map.fitBounds(c.getBounds(),{maxZoom:16,padding:[30,30]});$('#map-note').textContent=approximate(l)?'Estimativa aproximada do Windows; círculo com raio informado. Não confirma o endereço do computador.':'Última posição conhecida e raio de precisão informado pelo Windows.';}}
   else $('#map-note').textContent='Este notebook ainda não enviou uma localização. Nenhuma posição foi estimada.';
   if(me?.role==='admin'){const rotate=node('button','Revogar token atual e gerar outro','secondary');rotate.onclick=async()=>{if(!confirm('O agente atual deixará de enviar. Gerar novo token?'))return;try{credentials((await api('/devices/'+d.id+'/token','POST',{})).token);}catch(e){message(e.message);}};$('#detail').append(rotate);}
 }
