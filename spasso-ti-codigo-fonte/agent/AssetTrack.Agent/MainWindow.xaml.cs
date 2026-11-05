@@ -1,3 +1,4 @@
+using SpassoTI.Shared;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -22,11 +23,13 @@ public partial class MainWindow : Window
             PairPanel.Visibility = Visibility.Collapsed;
             State.Text = "Configuração encontrada. Marque a autorização e clique em Iniciar.";
         }
+        InitializeBackground();
         Closed += (_, _) => { running?.Cancel(); http.Dispose(); };
     }
 
     private void LoadConfig()
     {
+        if (serviceMode) { endpoint = new Uri(new Uri(servicePortal!), "/api/agent/report"); deviceToken = null; interval = 60; return; }
         var pairedConfig = System.IO.File.Exists(userConfig);
         var path = pairedConfig ? userConfig : System.IO.Path.Combine(AppContext.BaseDirectory, ".env");
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -43,37 +46,21 @@ public partial class MainWindow : Window
         if (!System.Text.RegularExpressions.Regex.IsMatch(deviceToken, "^[A-Za-z0-9_-]{43}$")) throw new Exception("DEVICE_TOKEN inválido. Copie o token gerado no painel.");
         interval = int.TryParse(Get("INTERVAL_SECONDS", "60"), out var n) ? Math.Clamp(n, 30, 3600) : 60;
     }
-    private async void Start_Click(object sender, RoutedEventArgs e)
-    {
-        if (loop is { IsCompleted: false }) return;
-        if (Consent.IsChecked != true) { State.Text = "Autorize o envio antes de iniciar."; return; }
-        try { LoadConfig(); } catch (Exception ex) { State.Text = ex.Message; return; }
-        var allowApproximate = Approximate.IsChecked == true;
-        if (allowApproximate) {
-            StartButton.IsEnabled = false; Approximate.IsEnabled = false; Consent.IsEnabled = false;
-            try {
-                var capabilities = await http.GetFromJsonAsync<AgentCapabilities>(new Uri(endpoint!, "capabilities"));
-                if (capabilities?.LocationSources != true) throw new Exception();
-            } catch {
-                State.Text = "Para enviar estimativas, atualize o portal para a versão 0.4 e confira a conexão. O portal precisa identificar a origem da posição.";
-                StartButton.IsEnabled = true; Approximate.IsEnabled = true; Consent.IsEnabled = true; return;
-            }
-        }
-        running?.Dispose(); running = new(); var ct = running.Token; var current = ++generation;
-        StartButton.IsEnabled = false; StopButton.IsEnabled = true; Consent.IsEnabled = false; Approximate.IsEnabled = false;
-        loop = RunAsync(ct, current, allowApproximate);
-        try { await loop; } finally { if (current == generation) { StartButton.IsEnabled = true; StopButton.IsEnabled = false; Consent.IsEnabled = true; Approximate.IsEnabled = true; } }
-    }
-    private async Task RunAsync(CancellationToken ct, long current, bool allowApproximate)
+    private async void Start_Click(object sender, RoutedEventArgs e) { await StartTrackingAsync(false); }
+    private async Task RunAsync(CancellationToken ct, long current, bool allowApproximate, bool background)
     {
         try {
             // Called by a foreground button on the UI thread, as required by Windows.
-            var access = await Geolocator.RequestAccessAsync();
+            var access = background ? (preferences.WindowsAllowed ? GeolocationAccessStatus.Allowed : GeolocationAccessStatus.Denied) : await Geolocator.RequestAccessAsync();
+            if (!background) {
+                preferences.Initialized = true; preferences.Authorized = true; preferences.Approximate = allowApproximate; preferences.WindowsAllowed = access == GeolocationAccessStatus.Allowed; SavePreferences();
+                if (serviceMode && preferences.WindowsAllowed && Environment.GetCommandLineArgs().Contains("--configure-session")) { Hide(); ShowInTaskbar = false; tray?.ShowBalloonTip(2500, "Spasso TI", "Instalação concluída. A localização autorizada continua em segundo plano. Abra o ícone junto ao relógio para consultar ou pausar.", System.Windows.Forms.ToolTipIcon.Info); }
+            }
             ct.ThrowIfCancellationRequested();
             if (access != GeolocationAccessStatus.Allowed) {
                 var status = access == GeolocationAccessStatus.Denied ? "denied" : "unavailable";
-                State.Text = "Localização não autorizada/disponível. Use Permissões do Windows e tente novamente.";
-                await SendAsync(new { status, observedAt = DateTimeOffset.UtcNow }, ct); return;
+                State.Text = "Localização não autorizada/disponível. Enviando somente status. Para autorizar, pause, abra Permissões do Windows e inicie novamente.";
+                while (!ct.IsCancellationRequested) { await SendAsync(new { status, observedAt = DateTimeOffset.UtcNow }, ct); await Task.Delay(TimeSpan.FromSeconds(interval), ct); } return;
             }
             var locator = new Geolocator { DesiredAccuracy = PositionAccuracy.High };
             while (!ct.IsCancellationRequested) {
@@ -110,6 +97,13 @@ public partial class MainWindow : Window
     private async Task SendAsync(object payload, CancellationToken ct)
     {
         try {
+            if (serviceMode) {
+                var reply = await Protocol.RequestAsync("report", payload, ct);
+                if (!reply.Ok) throw new System.IO.IOException(reply.Error);
+                Delivery.Text = "Serviço local recebeu o estado. " + (reply.LastError ?? (reply.LastServerContact is DateTimeOffset last ? "Último contato do portal: " + last.LocalDateTime.ToString("g") : "Aguardando confirmação do portal."));
+                if (tray != null) tray.Text = "Spasso TI - agente de sessão ativo";
+                return;
+            }
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", deviceToken);
             request.Content = JsonContent.Create(payload);
@@ -119,15 +113,7 @@ public partial class MainWindow : Window
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { Delivery.Text = "Sem confirmação do servidor. Verifique internet/HTTPS. Nova tentativa no próximo ciclo; sem fila local."; }
     }
-    private async void Stop_Click(object sender, RoutedEventArgs e)
-    {
-        StopButton.IsEnabled = false; running?.Cancel();
-        if (loop != null) await loop;
-        StartButton.IsEnabled = false;
-        State.Text = "Coleta parada. Nenhuma nova localização será consultada.";
-        if (endpoint != null) await SendAsync(new { status = "paused", observedAt = DateTimeOffset.UtcNow }, CancellationToken.None);
-        StartButton.IsEnabled = true;
-    }
+    private async void Stop_Click(object sender, RoutedEventArgs e) { await PauseTrackingAsync(); }
     private async void Settings_Click(object sender, RoutedEventArgs e)
     {
         try { await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:privacy-location")); }

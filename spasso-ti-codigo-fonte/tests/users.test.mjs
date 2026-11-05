@@ -14,7 +14,7 @@ for(const backend of ['memory',...(process.env.TEST_DATABASE_URL?['postgres']:[]
     await root.query('CREATE SCHEMA '+schema);await root.end();
     pool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL,options:'-c search_path='+schema+',public'});store=new PgStore(pool);
   }else store=new MemoryStore();
-  const config={password:'initpass',email:'admin@example.test',origin:'http://localhost:3000',production:false,store:backend,onlineSeconds:180};
+  const config={password:'33091584',email:'admti@spasso.com.br',origin:'http://localhost:3000',production:false,store:backend,onlineSeconds:180};
   const app=await createApp(config,store);app.listen(0,'127.0.0.1');await once(app,'listening');
   t.after(async()=>{await new Promise(r=>app.close(r));if(schema)await pool.query('DROP SCHEMA '+schema+' CASCADE');await store.close();});
   const base=`http://127.0.0.1:${app.address().port}`;

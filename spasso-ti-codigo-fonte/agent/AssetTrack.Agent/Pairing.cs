@@ -13,6 +13,7 @@ public partial class MainWindow
 
     private void ShowPairing_Click(object sender, RoutedEventArgs e)
     {
+        if (serviceMode) { State.Text = "O vínculo é gerenciado pelo serviço da máquina. Solicite ao administrador a reconfiguração da instalação."; return; }
         if (loop is { IsCompleted: false }) { State.Text = "Pare a coleta antes de alterar o vínculo."; return; }
         PairPanel.Visibility = Visibility.Visible;
         State.Text = "Gere um novo link em Cadastro rápido para trocar o vínculo. Isso cria um novo cadastro no portal.";

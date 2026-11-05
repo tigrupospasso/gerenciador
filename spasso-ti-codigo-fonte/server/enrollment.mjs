@@ -1,15 +1,14 @@
-import {randomUUID} from 'node:crypto';
-import {hash,token,inventory} from './domain.mjs';
+import {hash,token} from './domain.mjs';
+import {deviceType} from './devices.mjs';
 export function enrollmentFields(body){
-  const out={};for(const key of ['assetTag','owner']){const value=body?.[key]??'';if(typeof value!=='string'||value.length>160)throw Error('Patrimônio/responsável inválidos.');out[key]=value.trim();}return out;
+  const out={deviceType:deviceType(body?.deviceType)};for(const key of ['assetTag','owner','name']){const value=body?.[key]??'';if(typeof value!=='string'||value.length>160)throw Error('Nome, patrimônio ou responsável inválidos.');out[key]=value.trim();}return out;
 }
 export function enrolledInventory(body,preset){
   if(!body || typeof body.name!=='string' || !body.name.trim())throw Error('O agente precisa informar o nome real do computador.');
-  return inventory({name:body.name,manufacturer:body.manufacturer??'',model:body.model??'',serial:'',owner:preset.owner,
-    assetTag:preset.assetTag||'AUTO-'+body.name.trim().replace(/[^a-zA-Z0-9_-]/g,'-').slice(0,90)+'-'+randomUUID().slice(0,8)});
+  return {name:preset.name??'',manufacturer:body.manufacturer??'',model:body.model??'',serial:'',owner:preset.owner??'',assetTag:preset.assetTag??'',deviceType:deviceType(preset.deviceType)};
 }
 export class Enrollments {
-  constructor(store){this.store=store;this.pending=new Map();}
+  constructor(store,manager=store.deviceManager){this.store=store;this.manager=manager;this.pending=new Map();}
   async init(){if(this.store.pool)await this.store.pool.query(`CREATE TABLE IF NOT EXISTS agent_enrollments (
     code_hash text PRIMARY KEY, preset jsonb NOT NULL, expires_at timestamptz NOT NULL, consumed_at timestamptz);
     ALTER TABLE agent_enrollments ENABLE ROW LEVEL SECURITY;`);}
@@ -27,15 +26,15 @@ export class Enrollments {
         await client.query('BEGIN');
         const entry=(await client.query('SELECT preset,expires_at,consumed_at FROM agent_enrollments WHERE code_hash=$1 FOR UPDATE',[codeHash])).rows[0];
         if(!entry||entry.consumed_at||entry.expires_at.getTime()<=now){await client.query('ROLLBACK');return null;}
-        const fields=enrolledInventory(body,entry.preset),id=randomUUID();
-        await client.query("INSERT INTO devices(id,fields,token_hash,status,received_at) VALUES($1,$2,$3,'registered',$4)",[id,fields,hash(secret),timestamp]);
+        const fields=enrolledInventory(body,entry.preset);
+        const device=await this.manager.createInTransaction(client,fields,hash(secret),{hostname:body.name,registeredAt:timestamp});
         await client.query('UPDATE agent_enrollments SET consumed_at=$2 WHERE code_hash=$1',[codeHash,timestamp]);
-        await client.query('COMMIT');return {device:{id,...fields},token:secret};
+        await client.query('COMMIT');return {device,token:secret};
       }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }
     const entry=this.pending.get(codeHash);if(!entry||entry.used||entry.expiresAt<=timestamp)return null;
     const fields=enrolledInventory(body,entry.preset);entry.used=true;
-    try{const device=await this.store.create(fields,hash(secret));device.status='registered';device.receivedAt=timestamp;return {device:{id:device.id,...fields},token:secret};}
+    try{const device=await this.manager.create(fields,hash(secret),{hostname:body.name,registeredAt:timestamp});return {device,token:secret};}
     catch(error){entry.used=false;throw error;}
   }
 }

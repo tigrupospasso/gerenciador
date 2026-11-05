@@ -16,7 +16,7 @@ export function inventory(b) {
   return out;
 }
 export function report(b, now = Date.now()) {
-  if (!['available','denied','disabled','unavailable','timeout','error','paused'].includes(b.status)) throw Error('Status inválido.');
+  if (!['available','denied','disabled','unavailable','timeout','error','paused','waiting-session'].includes(b.status)) throw Error('Status inválido.');
   const observed = timestamp(b.observedAt);
   if (!Number.isFinite(observed) || observed > now + 120000 || observed < now - 86400000) throw Error('Horário inválido (máximo 24h de atraso e 2min no futuro).');
   const result = { status:b.status, observedAt:new Date(observed).toISOString(), receivedAt:new Date(now).toISOString() };

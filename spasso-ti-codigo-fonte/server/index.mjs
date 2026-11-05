@@ -5,6 +5,7 @@ import { MemoryStore,PgStore } from './store.mjs';
 import { hash,token,inventory,report,publicDevice } from './domain.mjs';
 import { MemoryUsers,PgUsers,email,secret,fields as userFields,credentials,verify,publicUser } from './users.mjs';
 import {Enrollments,enrollmentFields} from './enrollment.mjs';
+import {DeviceManager} from './devices.mjs';
 export async function createApp(config, store) {
   secret(config.password);email(config.email);
   if(!/^https?:\/\//.test(config.origin)) throw Error('PUBLIC_ORIGIN inválida.');
@@ -13,7 +14,8 @@ export async function createApp(config, store) {
   await store.init();
   const users=store.users??(store.pool?new PgUsers(store.pool):new MemoryUsers());store.users=users;
   await users.init();await users.bootstrap(config.email,config.password);
-  const enrollments=new Enrollments(store);await enrollments.init();
+  const deviceManager=store.deviceManager??new DeviceManager(store);store.deviceManager=deviceManager;await deviceManager.init();
+  const enrollments=new Enrollments(store,deviceManager);await enrollments.init();
   function limit(key,max) {
     const now=Date.now(); if(buckets.size>10000) for(const [k,v] of buckets) if(v.until<now)buckets.delete(k);
     const b=buckets.get(key); if(!b || b.until<now){buckets.set(key,{n:1,until:now+60000});return true;} return ++b.n<=max;
@@ -30,7 +32,7 @@ export async function createApp(config, store) {
       if(path.startsWith('/api/')) {
         if(!limit('all:'+req.socket.remoteAddress,600))return send(429,{error:'Limite de requisições.'});
         if(method!=='GET' && !['/api/agent/report','/api/agent/enroll'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.4',locationSources:true});
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.6',locationSources:true,backgroundHeartbeat:true});
         if(path==='/api/agent/enroll' && method==='POST'){
           if(!limit('enroll:'+req.socket.remoteAddress,15))return send(429,{error:'Aguarde um minuto antes de tentar vincular novamente.'});
           const b=await body();const result=await enrollments.redeem(b.code,b);
@@ -71,6 +73,11 @@ export async function createApp(config, store) {
         }
         if(path==='/api/devices' && method==='GET')return send(200,(await store.list()).map(d=>publicDevice(d,config.onlineSeconds)));
         if(currentUser.role!=='admin')return send(403,{error:'Este recurso exige perfil Administrador.'});
+        if(path==='/api/settings/numbering' && method==='GET')return send(200,await deviceManager.getSettings());
+        if(path==='/api/settings/numbering' && method==='POST'){await deviceManager.setSettings(await body());return send(200,await deviceManager.getSettings());}
+        const deviceMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})$/);
+        if(deviceMatch && method==='POST'){const d=await deviceManager.update(deviceMatch[1],await body());if(!d)return send(404,{error:'Equipamento não encontrado.'});console.info('audit: device updated',currentUser.id,d.id);return send(200,d);}
+        if(deviceMatch && method==='DELETE'){if(!await deviceManager.remove(deviceMatch[1]))return send(404,{error:'Equipamento não encontrado.'});console.info('audit: device deleted',currentUser.id,deviceMatch[1]);return send(200,{ok:true});}
         if(path==='/api/enrollments' && method==='POST'){
           const {code,expiresAt}=await enrollments.create(enrollmentFields(await body()));
           return send(201,{link:new URL('/#pair='+code,config.origin).toString(),expiresAt});
@@ -93,18 +100,18 @@ export async function createApp(config, store) {
           console.info('audit: access updated',currentUser.id,target.id);return send(200,publicUser(updated));
         }
         if(path==='/api/devices' && method==='POST'){
-          const fields=inventory(await body()),secret=token(); const d=await store.create(fields,hash(secret));
+          const fields=await body(),secret=token(); const d=await deviceManager.create(fields,hash(secret));
           console.info('audit: device created',d.id);return send(201,{...publicDevice(d,config.onlineSeconds),token:secret});
         }
         const match=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/token$/);
         if(match && method==='POST'){const secret=token();if(!await store.rotate(match[1],hash(secret)))return send(404,{error:'Equipamento não encontrado.'});console.info('audit: token rotated',match[1]);return send(200,{token:secret});}
         return send(404,{error:'Rota não encontrada.'});
       }
-      const assets={'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
+      const assets={'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/devices.js':['../web/devices.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/devices.css':['../web/devices.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
       if(method!=='GET' || !assets[path])return send(404,{error:'Não encontrado.'});
       const [file,type]=assets[path]; try{const data=await readFile(new URL(file,import.meta.url));res.writeHead(200,{'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')});res.end(data);}catch{return send(404,{error:'Recurso ausente; instale dependências para habilitar mapa.'});}
     }catch(e){
-      if(e.code==='23505' || e.message==='duplicate')return send(409,{error:e.constraint?.includes('app_users')?'E-mail já cadastrado.':'Patrimônio já cadastrado.'});
+      if(e.code==='23505' || e.message==='duplicate')return send(409,{error:e.constraint?.includes('app_users')?'E-mail já cadastrado.':e.constraint==='devices_name'?'Nome já cadastrado. Escolha outro ou deixe automático.':'Patrimônio já cadastrado.'});
       if(e.message==='body')return send(413,{error:'Corpo muito grande.'});
       if(!e.code && !e.stack?.includes('node_modules'))return send(400,{error:e.message});
       console.error('request failed',e.code??'internal');return send(500,{error:'Erro interno.'});

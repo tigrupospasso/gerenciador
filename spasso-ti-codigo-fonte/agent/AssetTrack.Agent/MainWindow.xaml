@@ -3,8 +3,8 @@
   <StackPanel Margin="28">
     <TextBlock Text="Spasso TI" FontSize="28" FontWeight="Bold" Foreground="#0C3273"/>
     <TextBlock x:Name="ComputerName" Margin="0,12,0,0" FontWeight="SemiBold"/>
-    <TextBlock Margin="0,20,0,12" TextWrapping="Wrap" Text="Este aplicativo envia a localização e a precisão fornecidas pelo Windows ao TI da empresa. A coleta ocorre somente enquanto esta janela está aberta e você autorizar. Fechar encerra o agente. Não envia histórico de navegação, arquivos nem redes Wi-Fi."/>
-    <CheckBox x:Name="Consent" Margin="0,8"><TextBlock TextWrapping="Wrap" Text="Estou ciente e autorizo o cadastro dos dados deste PC e o envio da localização permitida pelo Windows."/></CheckBox>
+    <TextBlock Margin="0,20,0,12" TextWrapping="Wrap" Text="Este aplicativo envia a localização e a precisão fornecidas pelo Windows ao TI da empresa. No modo instalado, o serviço envia status desde a inicialização, e a localização autorizada continua em segundo plano na sessão do Windows. Fechar a janela minimiza para o ícone junto ao relógio. Não envia histórico de navegação, arquivos nem redes Wi-Fi."/>
+    <CheckBox x:Name="Consent" Margin="0,8"><TextBlock TextWrapping="Wrap" Text="Estou ciente e autorizo o monitoramento deste PC e o envio automático da localização permitida pelo Windows. A preferência é lembrada para o início automático."/></CheckBox>
     <CheckBox x:Name="Approximate" Margin="0,8"><TextBlock TextWrapping="Wrap" Text="Também autorizo enviar estimativa aproximada do Windows (IP ou precisão reduzida), identificada como aproximada no mapa."/></CheckBox>
     <Border x:Name="PairPanel" Background="#EEF3F9" Padding="18" Margin="0,14,0,0" CornerRadius="8"><StackPanel>
       <TextBlock Text="Primeiro acesso: vincular ao portal" FontSize="17" FontWeight="SemiBold"/>
@@ -13,7 +13,7 @@
       <Button x:Name="PairButton" Click="Pair_Click" Content="Vincular e iniciar" Padding="12,9" Margin="0,12,0,0" HorizontalAlignment="Left"/>
     </StackPanel></Border>
     <WrapPanel Margin="0,14"><Button x:Name="StartButton" Click="Start_Click" Padding="15,8" Content="Iniciar / tentar novamente"/><Button x:Name="StopButton" Click="Stop_Click" Padding="15,8" Margin="8,0" Content="Parar" IsEnabled="False"/><Button Click="Settings_Click" Padding="15,8" Content="Permissões do Windows"/></WrapPanel>
-    <Button Click="ShowPairing_Click" HorizontalAlignment="Left" Padding="8,5" Content="Alterar vínculo com o portal"/>
+    <Button x:Name="InstallButton" Click="InstallService_Click" Content="Instalar serviço automático (administrador)" Padding="12,9" HorizontalAlignment="Left" Margin="0,0,0,10"/><TextBlock x:Name="ServiceState" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="#49616B" Text="Modo portátil. Para enviar status antes do login, execute INSTALAR.cmd e instale o serviço."/><Button Click="ShowPairing_Click" HorizontalAlignment="Left" Padding="8,5" Content="Alterar vínculo com o portal"/>
     <TextBlock x:Name="State" TextWrapping="Wrap" Margin="0,15" Text="Cole o link de vinculação ou use uma configuração .env existente."/>
     <TextBlock x:Name="Delivery" TextWrapping="Wrap" Foreground="#49616B"/>
   </StackPanel>

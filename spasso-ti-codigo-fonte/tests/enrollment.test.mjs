@@ -26,7 +26,7 @@ for(const backend of ['memory',...(process.env.TEST_DATABASE_URL?['postgres']:[]
   const payload={code,name:'TEST-PC',manufacturer:'Test manufacturer',model:'Test model'};
   const results=await Promise.all([call('/api/agent/enroll',payload,{Origin:'',Cookie:''}),call('/api/agent/enroll',payload,{Origin:'',Cookie:''})]);
   assert.deepEqual(results.map(x=>x.r.status).sort(),[201,401]);const linked=results.find(x=>x.r.status===201).b;
-  assert.equal(linked.device.name,'TEST-PC');assert.match(linked.device.assetTag,/^AUTO-TEST-PC-/);assert.equal(linked.token.length,43);assert.equal('tokenHash' in linked.device,false);
+  assert.equal(linked.device.name,'spnt109');assert.equal(linked.device.hostname,'TEST-PC');assert.equal(linked.device.assetTag,'spnt109');assert.equal(linked.token.length,43);assert.equal('tokenHash' in linked.device,false);
   const devices=await(await fetch(base+'/api/devices',{headers:{Cookie:cookie}})).json();assert.equal(devices.length,1);assert.equal(devices[0].status,'registered');assert.equal(devices[0].online,true);assert.equal(devices[0].location,null);assert.equal(devices[0].serial,'');
   assert.equal((await call('/api/agent/report',{status:'denied',observedAt:new Date().toISOString()},{Origin:'',Cookie:'',Authorization:'Bearer '+linked.token})).r.status,200);
   assert.equal((await call('/api/agent/enroll',{...payload,code:'bad'})).r.status,401);
