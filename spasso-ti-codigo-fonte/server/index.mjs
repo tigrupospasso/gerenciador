@@ -1,0 +1,111 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { MemoryStore,PgStore } from './store.mjs';
+import { hash,token,inventory,report,publicDevice } from './domain.mjs';
+import { MemoryUsers,PgUsers,email,secret,fields as userFields,credentials,verify,publicUser } from './users.mjs';
+export async function createApp(config, store) {
+  secret(config.password);email(config.email);
+  if(!/^https?:\/\//.test(config.origin)) throw Error('PUBLIC_ORIGIN inválida.');
+  if(config.production && !config.origin.startsWith('https://')) throw Error('Produção exige HTTPS.');
+  const sessions=new Map(), buckets=new Map();
+  await store.init();
+  const users=store.users??(store.pool?new PgUsers(store.pool):new MemoryUsers());store.users=users;
+  await users.init();await users.bootstrap(config.email,config.password);
+  function limit(key,max) {
+    const now=Date.now(); if(buckets.size>10000) for(const [k,v] of buckets) if(v.until<now)buckets.delete(k);
+    const b=buckets.get(key); if(!b || b.until<now){buckets.set(key,{n:1,until:now+60000});return true;} return ++b.n<=max;
+  }
+  const server=http.createServer(async(req,res)=>{
+    res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    const send=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body));};
+    try {
+      const path=new URL(req.url,'http://local').pathname, method=req.method;
+      const body=async()=>{let data=''; for await(const chunk of req){data+=chunk;if(Buffer.byteLength(data)>16384)throw Error('body');}try{return JSON.parse(data);}catch{throw Error('JSON inválido.');}};
+      if(path==='/healthz' && method==='GET')return send(200,{status:'ok'});
+      if(path.startsWith('/api/')) {
+        if(!limit('all:'+req.socket.remoteAddress,600))return send(429,{error:'Limite de requisições.'});
+        if(method!=='GET' && path!=='/api/agent/report' && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
+        if(path==='/api/login' && method==='POST') {
+          // Global bound also protects the password KDF behind a reverse proxy.
+          if(!limit('login',10))return send(429,{error:'Aguarde um minuto.'});
+          const b=await body();
+          const user=typeof b?.email==='string'?await users.byEmail(b.email.trim().toLowerCase()):null;
+          if(!verify(user,b?.password))return send(401,{error:'Credenciais inválidas.'});
+          for(const [k,s] of sessions)if(s.expires<Date.now())sessions.delete(k);
+          const id=token(),csrf=token();sessions.set(hash(id),{csrf,userId:user.id,version:user.version,expires:Date.now()+28800000});
+          res.setHeader('Set-Cookie',`assettrack=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${config.production?'; Secure':''}`);
+          console.info('audit: login',user.id);return send(200,{csrf});
+        }
+        if(path==='/api/agent/report' && method==='POST') {
+          const auth=req.headers.authorization??'';
+          if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Token inválido.'});
+          if(!limit('agent:'+hash(auth),30))return send(429,{error:'Aguarde.'});
+          const r=report(await body());
+          if(!await store.ingest(hash(auth.slice(7)),r))return send(401,{error:'Token revogado ou inválido.'});
+          return send(200,{receivedAt:r.receivedAt});
+        }
+        const cookie=(req.headers.cookie??'').split(';').map(s=>s.trim()).find(s=>s.startsWith('assettrack='))?.slice(11);
+        const session=cookie && sessions.get(hash(cookie));
+        if(!session || session.expires<Date.now())return send(401,{error:'Faça login novamente.'});
+        const currentUser=await users.byId(session.userId);
+        if(!currentUser?.active || currentUser.version!==session.version){sessions.delete(hash(cookie));return send(401,{error:'Acesso alterado. Faça login novamente.'});}
+        if(method!=='GET' && req.headers['x-csrf-token']!==session.csrf)return send(403,{error:'Sessão inválida.'});
+        if(path==='/api/session' && method==='GET')return send(200,{csrf:session.csrf,email:currentUser.email,user:publicUser(currentUser),store:config.store});
+        if(path==='/api/logout' && method==='POST'){sessions.delete(hash(cookie));res.setHeader('Set-Cookie','assettrack=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}
+        if(path==='/api/me/password' && method==='POST'){
+          const b=await body();if(!verify(currentUser,b.currentPassword))return send(400,{error:'Senha atual incorreta.'});
+          await users.password(currentUser.id,credentials(b.password),currentUser.version);
+          console.info('audit: own password changed',currentUser.id);return send(200,{ok:true,relogin:true});
+        }
+        if(path==='/api/devices' && method==='GET')return send(200,(await store.list()).map(d=>publicDevice(d,config.onlineSeconds)));
+        if(currentUser.role!=='admin')return send(403,{error:'Este recurso exige perfil Administrador.'});
+        if(path==='/api/users' && method==='GET')return send(200,(await users.list()).map(publicUser));
+        if(path==='/api/users' && method==='POST'){
+          const b=await body();const u=await users.create(userFields(b),credentials(b.password));
+          console.info('audit: user created',currentUser.id,u.id);return send(201,publicUser(u));
+        }
+        const userMatch=path.match(/^\/api\/users\/([a-f0-9-]{36})(\/password)?$/);
+        if(userMatch && method==='POST'){
+          const target=await users.byId(userMatch[1]);if(!target)return send(404,{error:'Usuário não encontrado.'});
+          const b=await body();
+          if(userMatch[2]){
+            if(target.id===currentUser.id && !verify(currentUser,b.currentPassword))return send(400,{error:'Para trocar sua senha, use Minha senha e informe a senha atual.'});
+            await users.password(target.id,credentials(b.password),target.version);
+            console.info('audit: password reset',currentUser.id,target.id);return send(200,{ok:true,relogin:target.id===currentUser.id});
+          }
+          const updated=await users.update(target.id,userFields(b));
+          console.info('audit: access updated',currentUser.id,target.id);return send(200,publicUser(updated));
+        }
+        if(path==='/api/devices' && method==='POST'){
+          const fields=inventory(await body()),secret=token(); const d=await store.create(fields,hash(secret));
+          console.info('audit: device created',d.id);return send(201,{...publicDevice(d,config.onlineSeconds),token:secret});
+        }
+        const match=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/token$/);
+        if(match && method==='POST'){const secret=token();if(!await store.rotate(match[1],hash(secret)))return send(404,{error:'Equipamento não encontrado.'});console.info('audit: token rotated',match[1]);return send(200,{token:secret});}
+        return send(404,{error:'Rota não encontrada.'});
+      }
+      const assets={'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
+      if(method!=='GET' || !assets[path])return send(404,{error:'Não encontrado.'});
+      const [file,type]=assets[path]; try{const data=await readFile(new URL(file,import.meta.url));res.writeHead(200,{'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')});res.end(data);}catch{return send(404,{error:'Recurso ausente; instale dependências para habilitar mapa.'});}
+    }catch(e){
+      if(e.code==='23505' || e.message==='duplicate')return send(409,{error:e.constraint?.includes('app_users')?'E-mail já cadastrado.':'Patrimônio já cadastrado.'});
+      if(e.message==='body')return send(413,{error:'Corpo muito grande.'});
+      if(!e.code && !e.stack?.includes('node_modules'))return send(400,{error:e.message});
+      console.error('request failed',e.code??'internal');return send(500,{error:'Erro interno.'});
+    }
+  });
+  server.requestTimeout=15000;server.headersTimeout=10000;
+  return server;
+}
+if(process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]) {
+  const e=process.env, production=e.NODE_ENV==='production';
+  if(!['memory','postgres'].includes(e.STORE??'postgres'))throw Error('STORE inválido.');
+  if(production && e.STORE==='memory')throw Error('Produção exige PostgreSQL.');
+  const store=e.STORE==='memory'?new MemoryStore():new PgStore((await import('./db.mjs')).createPool(e));
+  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
+  server.listen(Number(e.PORT??3000),e.HOST??'127.0.0.1',()=>console.log(`Spasso TI: ${e.PUBLIC_ORIGIN}; armazenamento ${e.STORE??'postgres'}`));
+  for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(async()=>{await store.close();process.exit(0);}));
+}

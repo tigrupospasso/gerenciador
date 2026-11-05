@@ -1,0 +1,10 @@
+<Window x:Class="AssetTrack.Agent.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Spasso TI — Agente corporativo" Width="610" Height="480" MinWidth="500" MinHeight="420">
+  <StackPanel Margin="28">
+    <TextBlock Text="Spasso TI" FontSize="28" FontWeight="Bold" Foreground="#0C3273"/>
+    <TextBlock Margin="0,20,0,12" TextWrapping="Wrap" Text="Este aplicativo envia a localização e a precisão fornecidas pelo Windows ao TI da empresa. A coleta ocorre somente enquanto esta janela está aberta e você autorizar. Fechar encerra o agente. Não envia histórico de navegação, arquivos nem redes Wi-Fi."/>
+    <CheckBox x:Name="Consent" Margin="0,8" Content="Estou ciente e autorizo o envio da localização deste notebook."/>
+    <WrapPanel Margin="0,14"><Button x:Name="StartButton" Click="Start_Click" Padding="15,8" Content="Iniciar / tentar novamente"/><Button x:Name="StopButton" Click="Stop_Click" Padding="15,8" Margin="8,0" Content="Parar" IsEnabled="False"/><Button Click="Settings_Click" Padding="15,8" Content="Permissões do Windows"/></WrapPanel>
+    <TextBlock x:Name="State" TextWrapping="Wrap" Margin="0,15" Text="Coleta parada. Configure o .env ao lado do executável."/>
+    <TextBlock x:Name="Delivery" TextWrapping="Wrap" Foreground="#49616B"/>
+  </StackPanel>
+</Window>

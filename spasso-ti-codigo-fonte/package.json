@@ -1,0 +1,17 @@
+{
+  "name": "spasso-ti",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file=.env server/index.mjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+  },
+  "dependencies": {
+    "pg": "8.16.3",
+    "leaflet": "1.9.4"
+  }
+}
