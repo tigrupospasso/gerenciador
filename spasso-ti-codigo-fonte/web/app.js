@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s);
 let csrf='',devices=[],selected=null,map,layers,poll,me=null;
-const statuses={never:'Ainda não se comunicou',available:'Localização disponível',denied:'Permissão negada',disabled:'Serviço de localização desativado',unavailable:'Localização indisponível',timeout:'Tempo de localização esgotado',error:'Erro ao consultar localização',paused:'Coleta pausada pelo usuário'};
+const statuses={registered:'Agente vinculado; aguardando localização',never:'Ainda não se comunicou',available:'Localização disponível',denied:'Permissão negada',disabled:'Serviço de localização desativado',unavailable:'Localização indisponível',timeout:'Tempo de localização esgotado',error:'Erro ao consultar localização',paused:'Coleta pausada pelo usuário'};
 const time=v=>v?new Date(v).toLocaleString('pt-BR'):'—';
 function message(t){$('#message').textContent=t;}
 async function api(path,method='GET',body){
@@ -8,7 +8,7 @@ async function api(path,method='GET',body){
   const b=await r.json();if(!r.ok){if(r.status===401 && path!=='/login')showLogin();throw Error(b.error??'Falha na requisição.');}return b;
 }
 function showLogin(){clearInterval(poll);$('#dashboard').hidden=true;$('#users-page').hidden=true;$('#main-nav').hidden=true;$('#login').hidden=false;$('#logout').hidden=true;csrf='';me=null;devices=[];selected=null;if(layers)layers.clearLayers();$('#devices').replaceChildren();$('#users-list').replaceChildren();$('#detail').replaceChildren();$('#secret').value='';for(const d of document.querySelectorAll('dialog'))d.close();}
-async function enter(){const s=await api('/session');csrf=s.csrf;me=s.user;$('#main-nav').hidden=false;$('#users-page').hidden=true;$('#users-nav').hidden=me.role!=='admin';$('#users-nav').classList.remove('nav-active');$('#equipment-nav').classList.add('nav-active');$('#new').hidden=me.role!=='admin';$('#login').hidden=true;$('#dashboard').hidden=false;$('#logout').hidden=false;$('#mode').textContent=s.store==='memory'?'Demonstração: dados e usuários voláteis. Reiniciar apaga todos os cadastros.':'';await refresh();clearInterval(poll);poll=setInterval(()=>refresh().catch(e=>message(e.message)),30000);}
+async function enter(){const s=await api('/session');csrf=s.csrf;me=s.user;$('#main-nav').hidden=false;$('#users-page').hidden=true;$('#users-nav').hidden=me.role!=='admin';$('#users-nav').classList.remove('nav-active');$('#equipment-nav').classList.add('nav-active');$('#new').hidden=me.role!=='admin';$('#quick-enroll').hidden=me.role!=='admin';$('#login').hidden=true;$('#dashboard').hidden=false;$('#logout').hidden=false;$('#mode').textContent=s.store==='memory'?'Demonstração: dados e usuários voláteis. Reiniciar apaga todos os cadastros.':'';await refresh();clearInterval(poll);poll=setInterval(()=>refresh().catch(e=>message(e.message)),30000);}
 function node(tag,text,cls){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;}
 async function refresh(){devices=await api('/devices');render();}
 function render(){
@@ -36,3 +36,9 @@ $('#close-secret').onclick=()=>{$('#secret').value='';$('#credentials').close();
 enter().catch(()=>showLogin());
 
 $('#download-agent-config').onclick=()=>{const blob=new Blob([$('#secret').value+'\n'],{type:'application/octet-stream'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='.env';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);};
+
+$('#quick-enroll').onclick=()=>{$('#pair-form').reset();$('#pair-error').textContent='';$('#pair-result').hidden=true;$('#pair-link').value='';$('#pair-dialog').showModal();};
+$('#close-pair').onclick=()=>{$('#pair-link').value='';$('#pair-dialog').close();};
+$('#pair-dialog').addEventListener('close',()=>{$('#pair-link').value='';$('#pair-result').hidden=true;});
+$('#pair-form').onsubmit=async event=>{event.preventDefault();const button=event.target.querySelector('button');button.disabled=true;try{const r=await api('/enrollments','POST',Object.fromEntries(new FormData(event.target)));$('#pair-link').value=r.link;$('#pair-expiry').textContent='Válido até '+new Date(r.expiresAt).toLocaleTimeString('pt-BR');$('#pair-result').hidden=false;$('#pair-error').textContent='';}catch(e){$('#pair-error').textContent=e.message;}finally{button.disabled=false;}};
+$('#copy-pair').onclick=async()=>{try{await navigator.clipboard.writeText($('#pair-link').value);$('#copy-pair').textContent='Copiado';}catch{$('#pair-link').select();$('#pair-error').textContent='Copie o link selecionado com Ctrl+C.';}};

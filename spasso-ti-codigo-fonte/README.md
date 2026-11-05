@@ -1,4 +1,4 @@
-# Spasso TI — versão 0.2
+# Spasso TI — versão 0.3
 
 Projeto completo: painel com a logo do Grupo Spasso, inventário, mapa, gestão de usuários, API, PostgreSQL/PostGIS e agente Windows com consentimento.
 
@@ -75,3 +75,7 @@ Tabelas usam Row Level Security sem políticas públicas, bloqueando acesso por 
 Esta versão roda em uma instância do app. Ainda não inclui MFA, auditoria persistente, atestação do dispositivo ou instalador corporativo assinado. Um token de agente comprometido pode falsificar relatórios. Credenciais locais do agente ficam no .env; restrinja a pasta ao usuário autorizado. Faça backups criptografados e teste restauração antes de distribuição ampla. Formalize a finalidade e a ciência dos colaboradores.
 
 O mapa utiliza Leaflet e tiles OpenStreetMap: o navegador envia IP e área consultada ao provedor de tiles. Para uso intenso ou requisitos específicos de privacidade, adote provedor apropriado. Política: https://operations.osmfoundation.org/policies/tiles/ .
+
+## Cadastro rápido pelo AnyDesk
+
+Clique em Cadastro rápido no portal, gere um link temporário e cole no agente portátil aberto no PC de destino. O nome da máquina é cadastrado automaticamente, sem editar .env. Detalhes: docs/CADASTRO-RAPIDO.md.

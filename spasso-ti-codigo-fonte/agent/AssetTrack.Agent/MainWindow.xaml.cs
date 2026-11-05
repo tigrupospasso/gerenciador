@@ -14,17 +14,26 @@ public partial class MainWindow : Window
     private int interval = 60;
     private Task? loop;
     private long generation;
-    public MainWindow() { InitializeComponent(); Closed += (_, _) => { running?.Cancel(); http.Dispose(); }; }
+    private readonly string userConfig = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpassoTI", "agent.env");
+    public MainWindow() {
+        InitializeComponent(); ComputerName.Text = "Este computador: " + Environment.MachineName;
+        if (System.IO.File.Exists(userConfig) || System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, ".env"))) {
+            PairPanel.Visibility = Visibility.Collapsed;
+            State.Text = "Configuração encontrada. Marque a autorização e clique em Iniciar.";
+        }
+        Closed += (_, _) => { running?.Cancel(); http.Dispose(); };
+    }
 
     private void LoadConfig()
     {
-        var path = System.IO.Path.Combine(AppContext.BaseDirectory, ".env");
+        var pairedConfig = System.IO.File.Exists(userConfig);
+        var path = pairedConfig ? userConfig : System.IO.Path.Combine(AppContext.BaseDirectory, ".env");
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         if (System.IO.File.Exists(path)) foreach (var line in System.IO.File.ReadLines(path)) {
             var s = line.Trim(); if (s.Length == 0 || s.StartsWith('#')) continue;
             var parts = s.Split('=', 2); if (parts.Length == 2) values[parts[0].Trim()] = parts[1].Trim();
         }
-        string Get(string key, string fallback = "") => Environment.GetEnvironmentVariable(key) ?? values.GetValueOrDefault(key, fallback);
+        string Get(string key, string fallback = "") => pairedConfig ? values.GetValueOrDefault(key, fallback) : Environment.GetEnvironmentVariable(key) ?? values.GetValueOrDefault(key, fallback);
         var root = new Uri(Get("SERVER_URL"), UriKind.Absolute);
         var allowLocal = Get("ALLOW_HTTP_LOOPBACK") == "true" && root.IsLoopback;
         if (root.Scheme != "https" && !(root.Scheme == "http" && allowLocal)) throw new Exception("Servidor exige HTTPS. HTTP só é aceito em loopback com ALLOW_HTTP_LOOPBACK=true.");

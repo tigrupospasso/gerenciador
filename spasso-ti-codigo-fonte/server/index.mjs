@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { MemoryStore,PgStore } from './store.mjs';
 import { hash,token,inventory,report,publicDevice } from './domain.mjs';
 import { MemoryUsers,PgUsers,email,secret,fields as userFields,credentials,verify,publicUser } from './users.mjs';
+import {Enrollments,enrollmentFields} from './enrollment.mjs';
 export async function createApp(config, store) {
   secret(config.password);email(config.email);
   if(!/^https?:\/\//.test(config.origin)) throw Error('PUBLIC_ORIGIN inválida.');
@@ -12,6 +13,7 @@ export async function createApp(config, store) {
   await store.init();
   const users=store.users??(store.pool?new PgUsers(store.pool):new MemoryUsers());store.users=users;
   await users.init();await users.bootstrap(config.email,config.password);
+  const enrollments=new Enrollments(store);await enrollments.init();
   function limit(key,max) {
     const now=Date.now(); if(buckets.size>10000) for(const [k,v] of buckets) if(v.until<now)buckets.delete(k);
     const b=buckets.get(key); if(!b || b.until<now){buckets.set(key,{n:1,until:now+60000});return true;} return ++b.n<=max;
@@ -27,7 +29,13 @@ export async function createApp(config, store) {
       if(path==='/healthz' && method==='GET')return send(200,{status:'ok'});
       if(path.startsWith('/api/')) {
         if(!limit('all:'+req.socket.remoteAddress,600))return send(429,{error:'Limite de requisições.'});
-        if(method!=='GET' && path!=='/api/agent/report' && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
+        if(method!=='GET' && !['/api/agent/report','/api/agent/enroll'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
+        if(path==='/api/agent/enroll' && method==='POST'){
+          if(!limit('enroll:'+req.socket.remoteAddress,15))return send(429,{error:'Aguarde um minuto antes de tentar vincular novamente.'});
+          const b=await body();const result=await enrollments.redeem(b.code,b);
+          if(!result)return send(401,{error:'Link inválido, expirado ou já utilizado. Gere outro no portal.'});
+          console.info('audit: agent enrolled',result.device.id);return send(201,result);
+        }
         if(path==='/api/login' && method==='POST') {
           // Global bound also protects the password KDF behind a reverse proxy.
           if(!limit('login',10))return send(429,{error:'Aguarde um minuto.'});
@@ -62,6 +70,10 @@ export async function createApp(config, store) {
         }
         if(path==='/api/devices' && method==='GET')return send(200,(await store.list()).map(d=>publicDevice(d,config.onlineSeconds)));
         if(currentUser.role!=='admin')return send(403,{error:'Este recurso exige perfil Administrador.'});
+        if(path==='/api/enrollments' && method==='POST'){
+          const {code,expiresAt}=await enrollments.create(enrollmentFields(await body()));
+          return send(201,{link:new URL('/#pair='+code,config.origin).toString(),expiresAt});
+        }
         if(path==='/api/users' && method==='GET')return send(200,(await users.list()).map(publicUser));
         if(path==='/api/users' && method==='POST'){
           const b=await body();const u=await users.create(userFields(b),credentials(b.password));
