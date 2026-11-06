@@ -42,6 +42,7 @@ public sealed class MonitorEngine
                     lock (gate) { if (response.IsSuccessStatusCode) { lastServerContact = DateTimeOffset.UtcNow; lastError = null; } else lastError = "HTTP " + (int)response.StatusCode; }
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception) { lock (gate) lastError = "Sem confirmação HTTPS do portal. Nova tentativa automática."; }
+                if(!testMode){try{await RemoteAccessSync.ApplyAsync(client,config,ct);}catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}catch{ /* Remote provisioning retries without logging credentials or interrupting inventory. */ }}
                 await signal.WaitAsync(TimeSpan.FromSeconds(config.IntervalSeconds), ct);
             }
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
