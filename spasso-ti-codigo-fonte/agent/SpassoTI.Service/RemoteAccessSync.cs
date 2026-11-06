@@ -22,9 +22,9 @@ internal static class RemoteAccessSync
   if(!policy.Enabled){try{UltraVncProvision.StopOwned();}catch{}}
   if(policy.Provider=="ultravnc"){
    if(!policy.Enabled){UltraVncProvision.StopOwned();LastState="disabled";return true;}
-   try{LastState="configuring";await UltraVncProvision.Apply(policy.Password,ct);var addresses=UltraVnc.Addresses();if(addresses.Length==0)throw new IOException("Nenhum IP privado disponível.");await Call(client,config,"confirm",new{revision=policy.Revision,provider="ultravnc",encryption="SecureVNC",addresses},ct);LastState="ready";LastError="";return true;}
+   try{LastState="configuring";await UltraVncProvision.Apply(policy.Password,ct);var addresses=UltraVnc.Addresses();UltraVncProvision.Stage="network_unavailable";if(addresses.Length==0)throw new IOException("Nenhum IP privado disponível.");UltraVncProvision.Stage="confirmation_failed";await Call(client,config,"confirm",new{revision=policy.Revision,provider="ultravnc",encryption="SecureVNC",addresses},ct);LastState="ready";LastError="";return true;}
    catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
-   catch{LastState="error";LastError="configuration-failed";try{await Call(client,config,"error",new{revision=policy.Revision,error="configuration_failed"},ct);}catch{}return false;}
+   catch{try{UltraVncProvision.StopOwned();}catch{}LastState="error";LastError=UltraVncProvision.Stage;try{await Call(client,config,"error",new{revision=policy.Revision,error=LastError},ct);}catch{}return false;}
   }
   var file=RustDeskClient.Executable();
   if(!policy.Enabled){if(file!=null&&File.Exists(Marker)){await Option(file,"approve-mode","click",ct);File.Delete(Marker);}LastState="disabled";return true;}
@@ -72,6 +72,6 @@ internal static class RemoteAccessSync
  }
  private static async Task<Policy?> Call(HttpClient client,MachineConfig config,string action,object body,CancellationToken ct){
   using var request=new HttpRequestMessage(HttpMethod.Post,new Uri(config.Validate(),"/api/agent/remote-access/"+action));request.Headers.Add("X-Spasso-Remote-Provider","ultravnc");request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",config.DeviceToken);request.Content=JsonContent.Create(body,options:Protocol.Json);
-  using var response=await client.SendAsync(request,ct);if(response.StatusCode==System.Net.HttpStatusCode.NotFound)return null;response.EnsureSuccessStatusCode();return action=="provision"?await response.Content.ReadFromJsonAsync<Policy>(Protocol.Json,ct):new Policy();
+  using var response=await client.SendAsync(request,ct);if(response.StatusCode==System.Net.HttpStatusCode.NotFound){if(action=="provision")return null;throw new IOException("Confirmação remota indisponível no portal.");}response.EnsureSuccessStatusCode();if(action=="provision")return await response.Content.ReadFromJsonAsync<Policy>(Protocol.Json,ct);if(action=="confirm"){using var receipt=await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct),cancellationToken:ct);if(!receipt.RootElement.TryGetProperty("ok",out var ok)||ok.ValueKind!=JsonValueKind.True)throw new IOException("O portal não confirmou a configuração remota.");}return new Policy();
  }
 }

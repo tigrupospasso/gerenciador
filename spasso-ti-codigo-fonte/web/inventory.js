@@ -5,6 +5,8 @@ function remoteAccessMessage(state,device){
  if(state.state==='ready')return 'Pronto para conectar sem aceite';
  if(state.state==='key-missing')return 'A proteção do acesso remoto precisa ser configurada pelo TI.';
  if(state.diagnostic?.state==='waiting-installer')return 'O instalador está preparando o acesso remoto. A configuração continuará automaticamente.';
+ const reasons={service_conflict:'Já existe uma instalação UltraVNC diferente neste PC. O TI precisa resolver o conflito.',download_failed:'O download do componente remoto não foi concluído. O agente tentará novamente.',service_failed:'O serviço remoto não iniciou. Use Reparar instalação com uma conta administradora do Windows.',firewall_failed:'A regra de rede não foi confirmada. Use Reparar instalação com uma conta administradora.',encryption_failed:'A criptografia não foi confirmada. O acesso remoto permanece bloqueado.',legacy_migration_failed:'A migração do serviço antigo não foi concluída. Use Reparar instalação.',network_unavailable:'Este PC ainda não informou um endereço privado da rede interna.',confirmation_failed:'O agente está aguardando a confirmação do portal.'};
+ if(reasons[state.error||state.diagnostic?.error])return reasons[state.error||state.diagnostic?.error];
  if(state.diagnostic?.error==='portal-unreachable')return 'O agente está tentando confirmar a configuração com o portal.';
  if(state.error==='rustdesk_not_installed'||state.diagnostic?.error==='rustdesk-not-installed')return 'O agente aguarda a instalação automática do componente remoto.';
  if(!supported)return 'Atualize o agente para preparar o acesso';
