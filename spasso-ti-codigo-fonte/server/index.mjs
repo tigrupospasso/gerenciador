@@ -7,6 +7,7 @@ import { MemoryUsers,PgUsers,email,secret,fields as userFields,credentials,verif
 import {Enrollments,enrollmentFields} from './enrollment.mjs';
 import {SupportRequests} from './support.mjs';
 import {AddressLookup} from './address.mjs';
+import {RemoteSettings,rustdeskClient} from './remote.mjs';
 import {DeviceManager} from './devices.mjs';
 export async function createApp(config, store) {
   secret(config.password);email(config.email);
@@ -18,6 +19,7 @@ export async function createApp(config, store) {
   const users=store.users??(store.pool?new PgUsers(store.pool):new MemoryUsers());store.users=users;
   await users.init();await users.bootstrap(config.email,config.password);
   const deviceManager=store.deviceManager??new DeviceManager(store);store.deviceManager=deviceManager;await deviceManager.init();
+  const remote=new RemoteSettings(store);
   const enrollments=new Enrollments(store,deviceManager);await enrollments.init();
   const support=new SupportRequests(store);await support.init();
   function limit(key,max) {
@@ -44,7 +46,11 @@ export async function createApp(config, store) {
           let binary;try{binary=await readFile(new URL('../downloads/SpassoTI.Setup.exe',import.meta.url));}catch{return send(503,{error:'O instalador desta versão ainda não foi publicado pelo administrador.'});}
           res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="SpassoTI-'+b.code+'.exe"'});res.end(binary);return;
         }
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.8.1',freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
+        if(path==='/api/agent/remote-config' && method==='GET'){
+          const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth)||!await store.connection(hash(auth.slice(7))))return send(401,{error:'Credencial inválida.'});
+          return send(200,{...await remote.get(),client:rustdeskClient});
+        }
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.9.0',rustdesk:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
         if(path==='/api/agent/reinstall' && method==='POST'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link.'});const d=await enrollments.reinstall(b.code,hash(auth.slice(7)));if(!d)return send(409,{code:'existing_binding_invalid',error:'A credencial antiga não é mais aceita. Use Atualizar agente no equipamento do portal.'});
@@ -96,12 +102,14 @@ export async function createApp(config, store) {
           return send(200,{...await addresses.lookup(d.location),position:d.location?{latitude:d.location.latitude,longitude:d.location.longitude,measuredAt:d.location.measuredAt}:null});
         }
         if(currentUser.role!=='admin')return send(403,{error:'Este recurso exige perfil Administrador.'});
+        if(path==='/api/settings/remote' && method==='GET')return send(200,await remote.get());
+        if(path==='/api/settings/remote' && method==='POST'){const value=await remote.set(await body());console.info('audit: remote settings changed',currentUser.id);return send(200,value);}
         const supportMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/support$/);
         if(supportMatch && method==='POST'){
           const d=(await store.list()).find(d=>d.id===supportMatch[1]);if(!d)return send(404,{error:'Equipamento não encontrado.'});
           if(!publicDevice(d,config.onlineSeconds).online)return send(409,{error:'Equipamento offline. Aguarde o próximo contato.'});
           if(!limit('support:'+d.id,2))return send(429,{error:'Uma solicitação já foi enviada. Aguarde um minuto.'});
-          const request=await support.create(d.id,currentUser.id);console.info('audit: support requested',currentUser.id,d.id,request.id);return send(201,request);
+          const request=await support.create(d.id,currentUser.id,Date.now(),(await remote.get()).enabled?'rustdesk':'quick-assist');console.info('audit: support requested',currentUser.id,d.id,request.id);return send(201,request);
         }
         if(path==='/api/settings/numbering' && method==='GET')return send(200,await deviceManager.getSettings());
         if(path==='/api/settings/numbering' && method==='POST'){await deviceManager.setSettings(await body());return send(200,await deviceManager.getSettings());}

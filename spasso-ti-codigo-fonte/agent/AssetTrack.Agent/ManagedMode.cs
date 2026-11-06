@@ -30,7 +30,12 @@ public partial class MainWindow
             if (pollingSupport) return; pollingSupport = true;
             try {
                 var reply = await Protocol.RequestAsync("poll-support");
-                foreach (var request in reply.SupportRequests.Where(r => r.Kind == "quick-assist" && r.ExpiresAt > DateTimeOffset.UtcNow)) {
+                foreach (var request in reply.SupportRequests.Where(r => (r.Kind == "quick-assist" || r.Kind == "rustdesk") && r.ExpiresAt > DateTimeOffset.UtcNow)) {
+                    if(request.Kind == "rustdesk") {
+                        var executable=RustDeskClient.Executable();
+                        if(executable!=null && System.Windows.MessageBox.Show("A equipe de TI solicitou um atendimento via RustDesk. Deseja abrir o aplicativo? Você deverá aceitar o compartilhamento da tela no RustDesk.", "Spasso TI — suporte", MessageBoxButton.YesNo, MessageBoxImage.Information)==MessageBoxResult.Yes) Process.Start(new ProcessStartInfo(executable){UseShellExecute=true});
+                        continue;
+                    }
                     if (System.Windows.MessageBox.Show("A equipe de TI solicitou um atendimento remoto. Deseja abrir a Assistência Rápida da Microsoft? Você ainda precisará informar o código do atendente e autorizar a tela e o controle.", "Spasso TI — solicitação de suporte", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes) await LaunchQuickAssist();
                 }
             } catch (Exception) { /* Status transport errors remain visible in the regular report cycle. */ }

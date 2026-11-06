@@ -37,7 +37,7 @@ public sealed class MonitorEngine
                     using var response = await client.SendAsync(request, ct);
                     if (response.IsSuccessStatusCode) {
                         var answer = await response.Content.ReadFromJsonAsync<ReportReply>(Protocol.Json, ct);
-                        lock (gate) { support.RemoveAll(r => r.ExpiresAt < DateTimeOffset.UtcNow); foreach (var item in answer?.SupportRequests ?? []) if (item.Kind == "quick-assist" && item.ExpiresAt > DateTimeOffset.UtcNow && !support.Any(r => r.Id == item.Id)) support.Add(item); }
+                        lock (gate) { support.RemoveAll(r => r.ExpiresAt < DateTimeOffset.UtcNow); foreach (var item in answer?.SupportRequests ?? []) if ((item.Kind == "quick-assist" || item.Kind == "rustdesk") && item.ExpiresAt > DateTimeOffset.UtcNow && !support.Any(r => r.Id == item.Id)) support.Add(item); }
                     }
                     lock (gate) { if (response.IsSuccessStatusCode) { lastServerContact = DateTimeOffset.UtcNow; lastError = null; } else lastError = "HTTP " + (int)response.StatusCode; }
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

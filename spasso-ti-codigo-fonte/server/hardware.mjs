@@ -7,7 +7,8 @@ export function hardware(v,now=Date.now()){
  if(v==null)return null;if(typeof v!=='object'||Array.isArray(v))throw Error('Inventário inválido.');
  const measured=Date.parse(v.collectedAt);if(!Number.isFinite(measured)||measured>now+120000||measured<now-86400000)throw Error('Data do inventário inválida.');
  const result={collectedAt:new Date(measured).toISOString()};
- for(const key of ['hostname','manufacturer','model','serial','serialSource','serialStatus','systemUuid','baseboardSerial','biosVersion','osName','osVersion','osBuild','cpu','agentVersion'])result[key]=text(v[key]);
+ for(const key of ['rustdeskId','hostname','manufacturer','model','serial','serialSource','serialStatus','systemUuid','baseboardSerial','biosVersion','osName','osVersion','osBuild','cpu','agentVersion'])result[key]=text(v[key]);
+ if(result.rustdeskId&&!/^[0-9]{6,16}$/.test(result.rustdeskId))throw Error('ID RustDesk inválido.');
  result.ramBytes=number(v.ramBytes);
  result.disks=list(v.disks,32).map(d=>({name:text(d.name),sizeBytes:number(d.sizeBytes),freeBytes:number(d.freeBytes)}));
  result.network=list(v.network,32).map(n=>({name:text(n.name),mac:text(n.mac,32),addresses:list(n.addresses,32).map(ip=>{if(typeof ip!=='string'||!isIP(ip))throw Error('Endereço de rede inválido.');return ip;})}));
