@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {createApp} from '../server/index.mjs';
+import {PgStore} from '../server/store.mjs';
+import {hash,token,report} from '../server/domain.mjs';
+import {SupportRequests} from '../server/support.mjs';
+import {Enrollments} from '../server/enrollment.mjs';
+if(process.env.TEST_DATABASE_URL)test('PostGIS stores detected inventory, delivers support once and preserves reinstall identity',async t=>{
+ const pg=await import('pg'),schema='spasso_inventory_'+randomBytes(8).toString('hex');
+ const admin=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL});
+ await admin.query('CREATE EXTENSION IF NOT EXISTS postgis');await admin.query('CREATE SCHEMA '+schema);
+ const pool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL,options:'-c search_path='+schema+',public'}),store=new PgStore(pool);
+ t.after(async()=>{await pool.query('DROP SCHEMA '+schema+' CASCADE');await pool.end();await admin.end();});
+ await createApp({password:'initpass',email:'admin@example.test',origin:'http://localhost:3000',production:false,store:'postgres',onlineSeconds:180},store);
+ const secret=token(),d=await store.deviceManager.create({name:'spnt109',model:'Manual'},hash(secret));
+ const now=new Date().toISOString(),hardware={collectedAt:now,hostname:'CIM-TEST',manufacturer:'Teste',model:'Detectado',serial:'SERIAL-PG',network:[{name:'Ethernet',addresses:['192.0.2.20']}],sessions:[{user:'DOMINIO\\teste',sessionId:1,state:'Ativa'}]};
+ await store.ingest(hash(secret),report({status:'waiting-session',observedAt:now,hardware}));
+ let current=(await store.list())[0];assert.equal(current.hardware.serial,'SERIAL-PG');assert.equal(current.model,'Manual');assert.equal(current.location,null);
+ const earlier=new Date(Date.now()-60000).toISOString();
+ await store.ingest(hash(secret),report({status:'unavailable',observedAt:new Date().toISOString(),hardware:{...hardware,serial:'OLD',collectedAt:earlier}}));
+ assert.equal((await store.list())[0].hardware.serial,'SERIAL-PG');
+ const support=new SupportRequests(store),by=(await store.users.list())[0].id;await support.init();const request=await support.create(d.id,by);
+ const delivery=(await Promise.all([support.deliver(hash(secret)),support.deliver(hash(secret))])).flat();assert.equal(delivery.length,1);assert.equal(delivery[0].id,request.id);
+ const enrollment=new Enrollments(store);await enrollment.init();const link=await enrollment.create({deviceType:'NT'});assert.deepEqual(await enrollment.reinstall(link.code,hash(secret)),{id:d.id});assert.equal(await enrollment.reinstall(link.code,hash(secret)),null);
+ current=(await store.list())[0];assert.equal(current.id,d.id);assert.equal(current.hardware.serial,'SERIAL-PG');assert.equal((await store.list()).length,1);
+});
