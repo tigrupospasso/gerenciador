@@ -24,4 +24,6 @@ if(process.env.TEST_DATABASE_URL)test('PostGIS stores detected inventory, delive
  const delivery=(await Promise.all([support.deliver(hash(secret)),support.deliver(hash(secret))])).flat();assert.equal(delivery.length,1);assert.equal(delivery[0].id,request.id);
  const enrollment=new Enrollments(store);await enrollment.init();const link=await enrollment.create({deviceType:'NT'});assert.deepEqual(await enrollment.reinstall(link.code,hash(secret)),{id:d.id});assert.equal(await enrollment.reinstall(link.code,hash(secret)),null);
  current=(await store.list())[0];assert.equal(current.id,d.id);assert.equal(current.hardware.serial,'SERIAL-PG');assert.equal((await store.list()).length,1);
+ const repair=await enrollment.create({deviceType:'NT',deviceId:d.id});await store.rotate(d.id,hash(token()));assert.equal(await store.connection(hash(secret)),null);
+ const restored=await enrollment.redeem(repair.code,{name:'CIM-TEST',existingBinding:true});assert.equal(restored.device.id,d.id);assert.equal((await store.connection(hash(restored.token))).id,d.id);assert.equal((await store.list())[0].hardware.serial,'SERIAL-PG');assert.equal((await store.list()).length,1);
 });
