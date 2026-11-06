@@ -101,11 +101,27 @@ function appendInventoryDetails(d){
  }
  selectDetailTab(detailTab);
 }
-function openRemoteDialog(device){
- let dialog=$('#remote-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='remote-dialog';document.body.append(dialog);}dialog.replaceChildren();
- dialog.append(node('p','SUPORTE REMOTO MICROSOFT','eyebrow'),node('h2','Conectar a '+device.name),node('p','Acompanhe a tela usando a Assistência Rápida. O funcionário precisa aceitar o compartilhamento e o controle. Não há acesso silencioso.'));
- const steps=node('ol');for(const text of ['No seu Windows, pressione Ctrl + Windows + Q e escolha Ajudar alguém. Entre com a conta Microsoft e obtenha o código temporário.','Solicite abaixo a abertura no PC do funcionário. Informe o código para ele inserir na Assistência Rápida.','O funcionário aceita compartilhar a tela. Depois solicite o controle na ferramenta da Microsoft.'])steps.append(node('li',text));dialog.append(steps);
- const feedback=node('p','','muted'),request=node('button','Solicitar abertura no PC');request.onclick=async()=>{request.disabled=true;try{await api('/devices/'+device.id+'/support','POST',{});feedback.textContent='Solicitação enviada. O agente verificará no próximo contato, em até cerca de um minuto. Isso ainda não é uma sessão conectada.';}catch(error){feedback.textContent=error.message;request.disabled=false;}};
- const close=node('button','Fechar','secondary');close.onclick=()=>dialog.close();dialog.append(request,close,feedback,node('p','Se não abrir automaticamente, peça ao funcionário para pressionar Ctrl + Windows + Q. A Assistência Rápida deve estar instalada nos dois PCs.','muted'));dialog.showModal();
+function openRemoteSettings(){
+ let dialog=$('#remote-settings');if(!dialog){dialog=document.createElement('dialog');dialog.id='remote-settings';document.body.append(dialog);}dialog.replaceChildren();
+ dialog.append(node('p','SPASSO TI · SUPORTE','eyebrow'),node('h2','Servidor RustDesk'));
+ const form=document.createElement('form');const fields={};
+ const enabled=document.createElement('input');enabled.type='checkbox';enabled.name='enabled';const enabledLabel=node('label','Habilitar RustDesk corporativo');enabledLabel.append(enabled);form.append(enabledLabel);
+ for(const [key,label]of [['server','Servidor de ID (IP ou DNS)'],['relay','Servidor relay (IP:21117)'],['key','Chave pública do servidor (id_ed25519.pub)']]){const wrap=node('label',label),input=document.createElement('input');input.name=key;input.maxLength=key==='key'?44:253;wrap.append(input);form.append(wrap);fields[key]=input;}
+ const scope=node('label','Disponibilidade'),select=document.createElement('select');for(const [value,label]of [['lan','Somente rede interna'],['internet','Internet (requer rede configurada)']]){const option=node('option',label);option.value=value;select.append(option);}scope.append(select);form.append(scope);
+ const feedback=node('p','','muted'),save=node('button','Salvar configuração');save.type='submit';const close=node('button','Fechar','secondary');close.type='button';close.onclick=()=>dialog.close();form.append(node('p','A chave pública não é uma senha. A chave privada do servidor nunca deve ser colocada no portal. Os clientes novos ou atualizados recebem a configuração durante a instalação.','section-note'),save,close,feedback);dialog.append(form);dialog.showModal();save.disabled=true;enabled.disabled=true;select.disabled=true;for(const input of Object.values(fields))input.disabled=true;
+ api('/settings/remote').then(v=>{enabled.checked=v.enabled;for(const key of Object.keys(fields))fields[key].value=v[key]??'';select.value=v.scope??'lan';save.disabled=false;enabled.disabled=false;select.disabled=false;for(const input of Object.values(fields))input.disabled=false;}).catch(e=>feedback.textContent=e.message);
+ form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await api('/settings/remote','POST',{enabled:enabled.checked,scope:select.value,...Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value]))});feedback.textContent='Configuração salva. Atualize o agente dos PCs para preparar o RustDesk.';}catch(e){feedback.textContent=e.message;}finally{save.disabled=false;}};
 }
-
+async function openRemoteDialog(device){
+ let dialog=$('#remote-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='remote-dialog';document.body.append(dialog);}dialog.replaceChildren();dialog.append(node('p','SUPORTE REMOTO · RUSTDESK','eyebrow'),node('h2',device.name));
+ const body=node('div'),close=node('button','Fechar','secondary');close.onclick=()=>dialog.close();dialog.append(body,close);body.append(node('p','Consultando configuração…','muted'));dialog.showModal();
+ try{const config=await api('/settings/remote');if(!dialog.open)return;body.replaceChildren();
+  if(!config.enabled){body.append(node('p','Configure o servidor RustDesk para ativar o suporte remoto corporativo.'));const setup=node('button','Configurar RustDesk');setup.onclick=()=>{dialog.close();openRemoteSettings();};body.append(setup);return;}
+  infoGrid('Conexão corporativa',[['Servidor',config.server],['Rede',config.scope==='lan'?'Rede interna (cabo ou Wi-Fi)':'Internet configurada'],['ID RustDesk deste PC',device.hardware?.rustdeskId||'Aguardando o agente atualizado']],body);
+  body.append(node('p','O RustDesk deve estar instalado e configurado no seu PC e no computador atendido. O funcionário deve aceitar o compartilhamento e o controle. Não é necessária conta Microsoft.','section-note'));
+  if(config.scope==='lan')body.append(node('p','Os dois computadores precisam alcançar o servidor na rede interna. Wi-Fi de convidados ou isolamento de rede pode impedir a conexão.','inventory-warning'));
+  const id=device.hardware?.rustdeskId;if(/^[0-9]{6,16}$/.test(id??'')){const link=actionLink('Abrir conexão no RustDesk','rustdesk://connection/new/'+id,'');body.append(link);const copy=node('button','Copiar ID','secondary');copy.onclick=()=>navigator.clipboard.writeText(id).then(()=>copy.textContent='ID copiado').catch(()=>feedback.textContent='ID: '+id);body.append(copy);}
+  else body.append(node('p','Clique em Atualizar agente neste equipamento e execute o instalador. Ele prepara o RustDesk e envia o ID automaticamente.','muted'));
+  const feedback=node('p','','muted');const request=node('button','Solicitar abertura no PC','secondary');request.onclick=async()=>{request.disabled=true;try{await api('/devices/'+device.id+'/support','POST',{});feedback.textContent='Solicitação enviada. O usuário receberá um convite para abrir o RustDesk no próximo contato do agente.';}catch(e){feedback.textContent=e.message;request.disabled=false;}};body.append(request,feedback);
+ }catch(e){body.replaceChildren(node('p',e.message,'muted'));}
+}

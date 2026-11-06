@@ -1,0 +1,12 @@
+[
+  {
+    "name": "rustdesk-server-windows-x86_64-unsigned.zip",
+    "url": "https://github.com/rustdesk/rustdesk-server/releases/download/1.1.16/rustdesk-server-windows-x86_64-unsigned.zip",
+    "sha256": "b865a3a62fc8755b45480c508f1c4871c3338590408dda8c58c7e9c373b7adb0"
+  },
+  {
+    "name": "rustdesk-1.5.1-x86_64.exe",
+    "url": "https://github.com/rustdesk/rustdesk/releases/download/1.5.1/rustdesk-1.5.1-x86_64.exe",
+    "sha256": "319206042390ebfcba934cf0baa2f612f34de463c78c843b7cb8c22097c4bf7b"
+  }
+]
