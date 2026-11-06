@@ -12,12 +12,16 @@ public sealed class HardwareInfo
     public string Manufacturer { get; set; } = "";
     public string Model { get; set; } = "";
     public string Serial { get; set; } = "";
+    public string SerialSource { get; set; } = "";
+    public string SerialStatus { get; set; } = "";
+    public string SystemUuid { get; set; } = "";
+    public string BaseboardSerial { get; set; } = "";
     public string BiosVersion { get; set; } = "";
     public string OsName { get; set; } = "";
     public string OsVersion { get; set; } = "";
     public string OsBuild { get; set; } = "";
     public string Cpu { get; set; } = "";
-    public string AgentVersion { get; set; } = "0.7.3";
+    public string AgentVersion { get; set; } = "0.8.0";
     public long? RamBytes { get; set; }
     public List<DiskInfo> Disks { get; set; } = [];
     public List<AdapterInfo> Network { get; set; } = [];
@@ -32,11 +36,27 @@ public static class HardwareReader
     private static HardwareInfo? cached;
     private static DateTimeOffset refreshed;
     private static readonly object gate = new();
-    private static string Value(ManagementBaseObject row, string key) => Convert.ToString(row[key], CultureInfo.InvariantCulture)?.Trim() ?? "";
+    private static string Value(ManagementBaseObject row, string key) { var value = Convert.ToString(row[key], CultureInfo.InvariantCulture)?.Trim() ?? ""; return value.Length > 160 ? value[..160] : value; }
     private static void Query(string sql, Action<ManagementBaseObject> use, HardwareInfo info, string label)
     {
         try { using var search = new ManagementObjectSearcher(@"root\cimv2", sql, new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(5) }); using var rows = search.Get(); foreach (ManagementBaseObject row in rows) { using (row) use(row); break; } }
         catch (Exception) { info.Errors.Add(label + ": leitura indisponível."); }
+    }
+    public static string CleanIdentifier(string value)
+    {
+        value = value.Trim();
+        var lower = value.ToLowerInvariant();
+        if (lower.Length == 0 || new[] { "default string", "to be filled by o.e.m.", "to be filled by oem", "unknown", "none", "not applicable", "not specified", "system serial number", "serial number", "o.e.m." }.Contains(lower)) return "";
+        var compact = new string(lower.Where(char.IsLetterOrDigit).ToArray());
+        if (compact.Length == 0 || compact.All(c => c == '0') || compact.All(c => c == 'f')) return "";
+        return value.Length > 160 ? value[..160] : value;
+    }
+    public static (string Serial, string Source) SelectSerial(string bios, string product, string chassis)
+    {
+        foreach (var candidate in new[] { (bios, "BIOS"), (product, "SystemProduct"), (chassis, "Chassis") }) {
+            var value = CleanIdentifier(candidate.Item1); if (value.Length > 0) return (value, candidate.Item2);
+        }
+        return ("", "");
     }
     public static HardwareInfo Read()
     {
@@ -47,6 +67,14 @@ public static class HardwareReader
                 Query("SELECT SerialNumber,SMBIOSBIOSVersion FROM Win32_BIOS", r => { cached.Serial = Value(r,"SerialNumber"); cached.BiosVersion = Value(r,"SMBIOSBIOSVersion"); }, cached, "BIOS e série");
                 Query("SELECT Caption,Version,BuildNumber FROM Win32_OperatingSystem", r => { cached.OsName = Value(r,"Caption"); cached.OsVersion = Value(r,"Version"); cached.OsBuild = Value(r,"BuildNumber"); }, cached, "Sistema operacional");
                 Query("SELECT Name FROM Win32_Processor", r => cached.Cpu = Value(r,"Name"), cached, "Processador");
+                string productSerial = "", chassisSerial = "";
+                Query("SELECT IdentifyingNumber,UUID FROM Win32_ComputerSystemProduct", r => { productSerial = Value(r,"IdentifyingNumber"); cached.SystemUuid = CleanIdentifier(Value(r,"UUID")); }, cached, "Identificação do sistema");
+                Query("SELECT SerialNumber FROM Win32_SystemEnclosure", r => chassisSerial = Value(r,"SerialNumber"), cached, "Serial do chassi");
+                Query("SELECT SerialNumber FROM Win32_BaseBoard", r => cached.BaseboardSerial = CleanIdentifier(Value(r,"SerialNumber")), cached, "Serial da placa-mãe");
+                var serial = SelectSerial(cached.Serial, productSerial, chassisSerial);
+                cached.Serial = serial.Serial; cached.SerialSource = serial.Source;
+                cached.SerialStatus = cached.Serial.Length > 0 ? "available" : "not-provided";
+                if (cached.Serial.Length == 0) cached.Errors.Add("Serial do equipamento não disponível em BIOS, identificação do sistema ou chassi. Confira a etiqueta física.");
                 refreshed = DateTimeOffset.UtcNow;
             }
             var result = System.Text.Json.JsonSerializer.Deserialize<HardwareInfo>(System.Text.Json.JsonSerializer.Serialize(cached, Protocol.Json), Protocol.Json)!;

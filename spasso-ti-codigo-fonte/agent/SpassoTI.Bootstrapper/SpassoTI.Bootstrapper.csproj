@@ -3,9 +3,10 @@
     <TargetFramework>net48</TargetFramework>
     <OutputType>WinExe</OutputType>
     <AssemblyName>SpassoTI.Setup</AssemblyName>
+    <ApplicationIcon>../Assets/spasso-ti.ico</ApplicationIcon><Company>Grupo Spasso</Company><Product>Spasso TI</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>0.7.3</Version>
+    <Version>0.8.0</Version>
     <PayloadDirectory Condition="'$(PayloadDirectory)' == ''">$(MSBuildProjectDirectory)/../../../installer-payload</PayloadDirectory>
     <PayloadZip Condition="'$(PayloadZip)' == ''">$(IntermediateOutputPath)payload.zip</PayloadZip>
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
@@ -20,4 +21,4 @@
   <Target Name="BundlePayload" BeforeTargets="PrepareForBuild">
     <ZipDirectory SourceDirectory="$(PayloadDirectory)" DestinationFile="$(PayloadZip)" Overwrite="true" />
   </Target>
-</Project>
+<ItemGroup><EmbeddedResource Include="../Assets/spasso-ti.ico" LogicalName="spasso-ti.ico"/><EmbeddedResource Include="../Assets/logo-spasso.png" LogicalName="logo-spasso.png"/></ItemGroup></Project>

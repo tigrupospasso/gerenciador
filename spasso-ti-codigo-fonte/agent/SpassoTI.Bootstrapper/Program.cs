@@ -39,26 +39,35 @@ internal sealed class SetupWindow : Form
     private bool busy;
     public SetupWindow()
     {
-        Text="Spasso TI — instalação";ClientSize=new Size(570,400);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=new Font("Segoe UI",10);
-        var heading=new Label { Text="Spasso TI",Font=new Font("Segoe UI",23,FontStyle.Bold),ForeColor=Color.FromArgb(12,50,115),Location=new Point(28,25),Size=new Size(500,52) };
-        var description=new Label { Text="Conecte este computador ao TI da empresa.\nO monitoramento inicia com o Windows e continua em segundo plano.",Location=new Point(30,90),Size=new Size(500,60) };
-        consent.Text="Autorizo o inventário, os dados de rede e sessões Windows, e a localização permitida pelo Windows, inclusive estimativas por IP claramente identificadas. O suporte remoto exige confirmação separada.";
-        consent.Location=new Point(30,155);consent.Size=new Size(510,100);
-        install.Text="Instalar e conectar";install.Location=new Point(30,265);install.Size=new Size(220,44);install.BackColor=Color.FromArgb(12,50,115);install.ForeColor=Color.White;install.FlatStyle=FlatStyle.Flat;
-        status.Location=new Point(30,325);status.Size=new Size(510,65);status.Text="É necessário acesso à internet e autorização de administrador.";
+        Text="Spasso TI — instalação";ClientSize=new Size(620,600);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=new Font("Segoe UI",10);BackColor=Color.White;AutoScaleMode=AutoScaleMode.Dpi;
+        using(var icon=Assembly.GetExecutingAssembly().GetManifestResourceStream("spasso-ti.ico"))Icon=new Icon(icon);
+        var header=new Panel { BackColor=Color.FromArgb(12,50,115),Location=new Point(0,0),Size=new Size(620,138) };
+        var logo=new PictureBox { Location=new Point(22,-48),Size=new Size(235,235),SizeMode=PictureBoxSizeMode.Zoom };
+        using(var image=Assembly.GetExecutingAssembly().GetManifestResourceStream("logo-spasso.png"))using(var source=Image.FromStream(image))logo.Image=new Bitmap(source);
+        header.Controls.Add(logo);
+        header.Controls.Add(new Label { Text="SPASSO TI",Font=new Font("Segoe UI",19,FontStyle.Bold),ForeColor=Color.White,Location=new Point(320,43),Size=new Size(260,36) });
+        header.Controls.Add(new Label { Text="GESTÃO DE EQUIPAMENTOS",ForeColor=Color.FromArgb(255,220,0),Font=new Font("Segoe UI",8),Location=new Point(322,83),Size=new Size(270,24) });
+        var stripe=new Panel { BackColor=Color.FromArgb(255,220,0),Location=new Point(0,138),Size=new Size(620,4) };
+        var heading=new Label { Text="Conecte este computador ao TI",Font=new Font("Segoe UI",17,FontStyle.Bold),ForeColor=Color.FromArgb(12,50,115),Location=new Point(30,167),Size=new Size(560,42) };
+        var description=new Label { Text="Uma instalação. Inventário e status automáticos desde o início do Windows. A localização segue as permissões do usuário.",ForeColor=Color.FromArgb(75,92,117),Location=new Point(32,220),Size=new Size(550,60) };
+        consent.Text="Autorizo o inventário, os dados de rede e sessões Windows e a localização permitida pelo Windows, incluindo estimativas por IP identificadas como aproximadas. O suporte remoto exige confirmação separada.";
+        consent.Location=new Point(32,294);consent.Size=new Size(550,104);
+        install.Text="Instalar e conectar";install.Location=new Point(32,418);install.Size=new Size(550,48);install.BackColor=Color.FromArgb(12,50,115);install.ForeColor=Color.White;install.FlatStyle=FlatStyle.Flat;install.FlatAppearance.BorderSize=0;
+        status.Location=new Point(32,487);status.Size=new Size(550,92);status.ForeColor=Color.FromArgb(75,92,117);status.Text="É necessário acesso à internet e autorização de administrador. O instalador prepara os componentes necessários automaticamente.";
         install.Click+=async (sender,e)=>await BeginInstall();
         FormClosing+=(sender,e)=>{if(busy)e.Cancel=true;};
-        Controls.AddRange(new Control[]{heading,description,consent,install,status});
+        Controls.AddRange(new Control[]{header,stripe,heading,description,consent,install,status});
     }
     private void Progress(string text) { BeginInvoke((Action)(()=>status.Text=text)); }
     private async Task BeginInstall()
     {
         if(!consent.Checked){status.Text="Leia e marque a autorização para continuar.";return;}
-        install.Enabled=false;consent.Enabled=false;busy=true;
+        install.Enabled=false;consent.Enabled=false;busy=true;install.Text="Preparando instalação…";
         try { await Task.Run((Func<Task>)InstallAsync);status.Text="Instalação concluída. A janela do agente concluirá a permissão de localização no Windows.";install.Text="Concluído"; }
-        catch(Exception error){status.Text="Não foi possível concluir: "+error.Message;install.Enabled=true;consent.Enabled=true;}
+        catch(Exception error){status.Text="Não foi possível concluir: "+error.Message;install.Text="Tentar novamente";install.Enabled=true;consent.Enabled=true;}
         finally{busy=false;}
     }
+
     private static string SecureTemporaryDirectory()
     {
         var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"SpassoTI");

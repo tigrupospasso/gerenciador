@@ -3,6 +3,14 @@ using System.Text.Json;
 using SpassoTI.Shared;
 using SpassoTI.Service;
 
+if (args.Length == 1 && args[0] == "--self-test-serial") {
+    if (HardwareReader.SelectSerial("BIOS123", "PRODUCT123", "CHASSIS123") != ("BIOS123", "BIOS") ||
+        HardwareReader.SelectSerial("Default string", "PRODUCT123", "CHASSIS123") != ("PRODUCT123", "SystemProduct") ||
+        HardwareReader.SelectSerial("00000", "To be filled by O.E.M.", "CHASSIS123") != ("CHASSIS123", "Chassis") ||
+        HardwareReader.SelectSerial("FFFF", "unknown", "0000") != ("", "") ||
+        HardwareReader.CleanIdentifier("00000000-0000-0000-0000-000000000000") != "") throw new Exception("Serial selection failed.");
+    Console.WriteLine("PASS: serial sources, OEM placeholders and missing identifiers."); return;
+}
 if (args.Length == 2 && args[0] == "--inventory-test") { await File.WriteAllTextAsync(args[1], JsonSerializer.Serialize(HardwareReader.Read(), Protocol.Json)); return; }
 if ((args.Length == 2 || args.Length == 3) && args[0] == "--console-test") {
     // Explicit developer test mode: no SCM install, protected machine files or geolocation.

@@ -1,14 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>SpassoTI.Agent</AssemblyName><Version>0.7.3</Version>
+    <AssemblyName>SpassoTI.Agent</AssemblyName><Version>0.8.0</Version>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>../Assets/spasso-ti.ico</ApplicationIcon><Company>Grupo Spasso</Company><Product>Spasso TI</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../SpassoTI.Shared/SpassoTI.Shared.csproj"/><PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.14" /></ItemGroup>
-</Project>
+<ItemGroup><EmbeddedResource Include="../Assets/spasso-ti.ico" LogicalName="spasso-ti.ico"/><EmbeddedResource Include="../Assets/logo-spasso.png" LogicalName="logo-spasso.png"/></ItemGroup></Project>
 
