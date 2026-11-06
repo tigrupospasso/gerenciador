@@ -35,3 +35,5 @@ A migração do RustDesk não migra o banco do portal. Microsoft SQL Server cont
 Fontes: https://rustdesk.com/docs/en/self-host/rustdesk-server-oss/windows/ e https://rustdesk.com/docs/en/self-host/client-deployment/ . Software RustDesk upstream, sem alteração de marca/binaries: https://github.com/rustdesk/rustdesk e https://github.com/rustdesk/rustdesk-server (licenças disponíveis nesses repositórios).
 
 Verificações desta versão: testes de autorização/configuração/entrega única de comando, interface com ID e URI, compilação agente/serviço/instalador, hashes oficiais e inicialização nativa hbbs/hbbr. Instalação elevada, firewall, reboot e sessão entre dois PCs precisam ser confirmados no ambiente real; não equivalem aos testes de código.
+
+O iniciador usa o Windows PowerShell pelo caminho completo e RemoteSigned somente no processo de instalação; a tarefa de inicialização faz o mesmo. Não altera as políticas globais nem as definidas por GPO. Scripts locais podem executar; scripts de origem da internet continuam exigindo assinatura conforme a política. Se a empresa impuser bloqueio por GPO, é necessário o ajuste aprovado pelo administrador da política.

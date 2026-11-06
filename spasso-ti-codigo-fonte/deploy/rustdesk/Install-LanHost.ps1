@@ -42,7 +42,7 @@ try {
  foreach($rule in @(@{name='SpassoTI RustDesk ID TCP';exe='hbbs.exe';protocol='TCP';ports=@('21115','21116')},@{name='SpassoTI RustDesk ID UDP';exe='hbbs.exe';protocol='UDP';ports=@('21116')},@{name='SpassoTI RustDesk Relay';exe='hbbr.exe';protocol='TCP';ports=@('21117')})){
   if(!(Get-NetFirewallRule -DisplayName $rule.name -ErrorAction SilentlyContinue)){New-NetFirewallRule -DisplayName $rule.name -Direction Inbound -Action Allow -Program (Join-Path $program $rule.exe) -Protocol $rule.protocol -LocalPort $rule.ports -RemoteAddress LocalSubnet -Profile Any | Out-Null}
  }
- $action=New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -Argument ('-NoProfile -File "'+(Join-Path $program 'Run-Server.ps1')+'"')
+ $action=New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -Argument ('-NoProfile -ExecutionPolicy RemoteSigned -File "'+(Join-Path $program 'Run-Server.ps1')+'"')
  $trigger=New-ScheduledTaskTrigger -AtStartup
  $principal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
  $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
