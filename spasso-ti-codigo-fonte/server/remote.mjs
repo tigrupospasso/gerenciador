@@ -4,7 +4,8 @@ export function remoteSettings(body){
  if(!body.enabled)return {enabled:false,server:'',relay:'',key:'',scope:'lan'};
  const key=String(body.key??'').trim();if(!/^[A-Za-z0-9+/]{43}=$/.test(key))throw Error('Use a chave pública id_ed25519.pub do servidor RustDesk.');
  if(!['lan','internet'].includes(body.scope??'lan'))throw Error('Rede inválida.');
- return {enabled:true,server:host(body.server?.trim()),relay:body.relay?.trim()?host(body.relay.trim()):'',key,scope:body.scope??'lan'};
+ if(body.unattended!=null&&typeof body.unattended!=='boolean')throw Error('Modo de acesso inválido.');
+ return {...(body.unattended?{unattended:true}:{}),enabled:true,server:host(body.server?.trim()),relay:body.relay?.trim()?host(body.relay.trim()):'',key,scope:body.scope??'lan'};
 }
 export class RemoteSettings{
  constructor(store){this.store=store;this.value={enabled:false,server:'',relay:'',key:'',scope:'lan'};}

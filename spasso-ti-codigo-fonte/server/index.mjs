@@ -7,6 +7,7 @@ import { MemoryUsers,PgUsers,email,secret,fields as userFields,credentials,verif
 import {Enrollments,enrollmentFields} from './enrollment.mjs';
 import {SupportRequests} from './support.mjs';
 import {AddressLookup} from './address.mjs';
+import {RemoteAccessVault} from './remote-access.mjs';
 import {RemoteSettings,rustdeskClient} from './remote.mjs';
 import {DeviceManager} from './devices.mjs';
 export async function createApp(config, store) {
@@ -20,6 +21,7 @@ export async function createApp(config, store) {
   await users.init();await users.bootstrap(config.email,config.password);
   const deviceManager=store.deviceManager??new DeviceManager(store);store.deviceManager=deviceManager;await deviceManager.init();
   const remote=new RemoteSettings(store);
+  const remoteAccess=new RemoteAccessVault(store,config.remoteAccessKey);await remoteAccess.init();
   const enrollments=new Enrollments(store,deviceManager);await enrollments.init();
   const support=new SupportRequests(store);await support.init();
   function limit(key,max) {
@@ -37,7 +39,7 @@ export async function createApp(config, store) {
       if(path==='/healthz' && method==='GET')return send(200,{status:'ok'});
       if(path.startsWith('/api/')) {
         if(!limit('all:'+req.socket.remoteAddress,600))return send(429,{error:'Limite de requisições.'});
-        if(method!=='GET' && !['/api/agent/report','/api/agent/enroll','/api/agent/reinstall','/api/install/check'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
+        if(method!=='GET' && !['/api/agent/report','/api/agent/enroll','/api/agent/reinstall','/api/install/check','/api/agent/remote-access/provision','/api/agent/remote-access/confirm','/api/agent/remote-access/error'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
         if(path==='/api/install/check' && method==='POST'){const b=await body();return await enrollments.inspect(b.code)?send(200,{valid:true}):send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link no portal.'});}
         if(path==='/api/agent/connection' && method==='GET'){const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});const device=await store.connection(hash(auth.slice(7)));return device?send(200,{device}):send(401,{code:'device_token_invalid',error:'Credencial revogada ou equipamento removido.'});}
         if(path==='/api/install/download' && method==='POST'){
@@ -50,7 +52,13 @@ export async function createApp(config, store) {
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth)||!await store.connection(hash(auth.slice(7))))return send(401,{error:'Credencial inválida.'});
           return send(200,{...await remote.get(),client:rustdeskClient});
         }
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.9.0',rustdesk:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
+        if(['/api/agent/remote-access/provision','/api/agent/remote-access/confirm','/api/agent/remote-access/error'].includes(path)&&method==='POST'){
+          const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});const d=await store.connection(hash(auth.slice(7)));if(!d)return send(401,{error:'Credencial revogada.'});
+          const policy=await remote.get();if(!policy.enabled||!policy.unattended)return send(200,{enabled:false});if(!remoteAccess.available)return send(503,{error:'Chave de proteção do acesso remoto não configurada.'});
+          if(path.endsWith('/provision'))return send(200,await remoteAccess.provision(d.id,policy));
+          const ok=path.endsWith('/confirm')?await remoteAccess.confirm(d.id,await body()):await remoteAccess.failure(d.id,await body());return ok?send(200,{ok:true}):send(409,{error:'Configuração de acesso substituída. Tente novamente.'});
+        }
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.10.0',rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
         if(path==='/api/agent/reinstall' && method==='POST'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link.'});const d=await enrollments.reinstall(b.code,hash(auth.slice(7)));if(!d)return send(409,{code:'existing_binding_invalid',error:'A credencial antiga não é mais aceita. Use Atualizar agente no equipamento do portal.'});
@@ -91,7 +99,7 @@ export async function createApp(config, store) {
         if(path==='/api/logout' && method==='POST'){sessions.delete(hash(cookie));res.setHeader('Set-Cookie','assettrack=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}
         if(path==='/api/me/password' && method==='POST'){
           const b=await body();if(!verify(currentUser,b.currentPassword))return send(400,{error:'Senha atual incorreta.'});
-          await users.password(currentUser.id,credentials(b.password),currentUser.version);
+          await users.password(currentUser.id,credentials(b.password),currentUser.version);await remoteAccess.revokeUser(currentUser.id);
           console.info('audit: own password changed',currentUser.id);return send(200,{ok:true,relogin:true});
         }
         if(path==='/api/devices' && method==='GET')return send(200,(await store.list()).map(d=>publicDevice(d,config.onlineSeconds)));
@@ -103,7 +111,19 @@ export async function createApp(config, store) {
         }
         if(currentUser.role!=='admin')return send(403,{error:'Este recurso exige perfil Administrador.'});
         if(path==='/api/settings/remote' && method==='GET')return send(200,await remote.get());
-        if(path==='/api/settings/remote' && method==='POST'){const value=await remote.set(await body());console.info('audit: remote settings changed',currentUser.id);return send(200,value);}
+        if(path==='/api/settings/remote' && method==='POST'){const input=await body();if(input.unattended&&!remoteAccess.available)return send(503,{error:'Adicione REMOTE_ACCESS_KEY no ambiente do servidor antes de habilitar este modo.'});const value=await remote.set(input);console.info('audit: remote settings changed',currentUser.id);return send(200,value);}
+        const accessMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/(remote-access|remote-session|remote-access-rotate)$/);
+        if(accessMatch){
+          const d=(await store.list()).find(d=>d.id===accessMatch[1]);if(!d)return send(404,{error:'Equipamento não encontrado.'});
+          if(accessMatch[2]==='remote-access'&&method==='GET')return send(200,await remoteAccess.status(d.id));
+          if(method!=='POST')return send(405,{error:'Método inválido.'});
+          const policy=await remote.get();if(!policy.enabled||!policy.unattended)return send(409,{error:'Acesso não supervisionado desativado.'});if(!remoteAccess.available)return send(503,{error:'Chave de proteção não configurada.'});
+          if(accessMatch[2]==='remote-access-rotate'){await remoteAccess.rotate(d.id);console.info('audit: remote credential rotation queued',currentUser.id,d.id);return send(200,{state:'pending'});}
+          if(accessMatch[2]!=='remote-session')return send(405,{error:'Método inválido.'});
+          if(!limit('remote-session:'+currentUser.id,15))return send(429,{error:'Aguarde antes de abrir outra conexão.'});
+          if(!publicDevice(d,config.onlineSeconds).online)return send(409,{error:'Equipamento offline. Aguarde o próximo contato.'});
+          const value=await remoteAccess.session(d.id,currentUser.id,policy,d);if(!value)return send(409,{error:'O agente ainda não confirmou o acesso não supervisionado. Atualize o agente e aguarde o próximo contato.'});const still=await users.byId(currentUser.id);if(!still?.active||still.role!=='admin'||still.version!==session.version)return send(403,{error:'Acesso administrativo alterado. Faça login novamente.'});console.info('audit: unattended credential issued',currentUser.id,d.id);return send(200,value);
+        }
         const supportMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/support$/);
         if(supportMatch && method==='POST'){
           const d=(await store.list()).find(d=>d.id===supportMatch[1]);if(!d)return send(404,{error:'Equipamento não encontrado.'});
@@ -115,7 +135,7 @@ export async function createApp(config, store) {
         if(path==='/api/settings/numbering' && method==='POST'){await deviceManager.setSettings(await body());return send(200,await deviceManager.getSettings());}
         const deviceMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})$/);
         if(deviceMatch && method==='POST'){const d=await deviceManager.update(deviceMatch[1],await body());if(!d)return send(404,{error:'Equipamento não encontrado.'});console.info('audit: device updated',currentUser.id,d.id);return send(200,d);}
-        if(deviceMatch && method==='DELETE'){if(!await deviceManager.remove(deviceMatch[1]))return send(404,{error:'Equipamento não encontrado.'});console.info('audit: device deleted',currentUser.id,deviceMatch[1]);return send(200,{ok:true});}
+        if(deviceMatch && method==='DELETE'){if(!await deviceManager.remove(deviceMatch[1]))return send(404,{error:'Equipamento não encontrado.'});await remoteAccess.remove(deviceMatch[1]);console.info('audit: device deleted',currentUser.id,deviceMatch[1]);return send(200,{ok:true});}
         if(path==='/api/enrollments' && method==='POST'){
           const preset=enrollmentFields(await body());if(preset.deviceId&&!(await store.list()).some(d=>d.id===preset.deviceId))return send(404,{error:'Equipamento não encontrado.'});const {code,expiresAt}=await enrollments.create(preset);
           return send(201,{link:new URL('/install#pair='+code,config.origin).toString(),expiresAt});
@@ -131,10 +151,10 @@ export async function createApp(config, store) {
           const b=await body();
           if(userMatch[2]){
             if(target.id===currentUser.id && !verify(currentUser,b.currentPassword))return send(400,{error:'Para trocar sua senha, use Minha senha e informe a senha atual.'});
-            await users.password(target.id,credentials(b.password),target.version);
+            await users.password(target.id,credentials(b.password),target.version);await remoteAccess.revokeUser(target.id);
             console.info('audit: password reset',currentUser.id,target.id);return send(200,{ok:true,relogin:target.id===currentUser.id});
           }
-          const updated=await users.update(target.id,userFields(b));
+          const updated=await users.update(target.id,userFields(b));if(!updated.active||updated.role!=='admin')await remoteAccess.revokeUser(target.id);
           console.info('audit: access updated',currentUser.id,target.id);return send(200,publicUser(updated));
         }
         if(path==='/api/devices' && method==='POST'){
@@ -163,7 +183,7 @@ if(process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]) {
   if(!['memory','postgres'].includes(e.STORE??'postgres'))throw Error('STORE inválido.');
   if(production && e.STORE==='memory')throw Error('Produção exige PostgreSQL.');
   const store=e.STORE==='memory'?new MemoryStore():new PgStore((await import('./db.mjs')).createPool(e));
-  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',geocoderUrl:e.GEOCODER_URL,geocoderEnabled:e.GEOCODER_ENABLED!=='false',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
+  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',remoteAccessKey:e.REMOTE_ACCESS_KEY,geocoderUrl:e.GEOCODER_URL,geocoderEnabled:e.GEOCODER_ENABLED!=='false',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
   server.listen(Number(e.PORT??3000),e.HOST??'127.0.0.1',()=>console.log(`Spasso TI: ${e.PUBLIC_ORIGIN}; armazenamento ${e.STORE??'postgres'}`));
   for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(async()=>{await store.close();process.exit(0);}));
 }

@@ -1,6 +1,6 @@
 # RustDesk corporativo — demonstração em LAN (0.9)
 
-O portal continua no Render e o inventário permanece PostgreSQL/PostGIS. Somente os serviços de identificação (hbbs) e relay (hbbr) RustDesk ficam no PC da empresa. O atendimento exige o cliente RustDesk nos dois PCs e aceite do funcionário; não exige conta Microsoft nem usa servidor público RustDesk.
+O portal continua no Render e o inventário permanece PostgreSQL/PostGIS. Somente os serviços de identificação (hbbs) e relay (hbbr) RustDesk ficam no PC da empresa. O atendimento exige o cliente RustDesk nos dois PCs. A partir da versão 0.10, o modo não supervisionado para administradores pode ser habilitado conforme ACESSO-NAO-SUPERVISIONADO.md; o fluxo padrão continua com aceite do funcionário; não exige conta Microsoft nem usa servidor público RustDesk.
 
 ## Neste PC
 
@@ -37,3 +37,5 @@ Fontes: https://rustdesk.com/docs/en/self-host/rustdesk-server-oss/windows/ e ht
 Verificações desta versão: testes de autorização/configuração/entrega única de comando, interface com ID e URI, compilação agente/serviço/instalador, hashes oficiais e inicialização nativa hbbs/hbbr. Instalação elevada, firewall, reboot e sessão entre dois PCs precisam ser confirmados no ambiente real; não equivalem aos testes de código.
 
 O iniciador usa o Windows PowerShell pelo caminho completo e RemoteSigned somente no processo de instalação; a tarefa de inicialização faz o mesmo. Não altera as políticas globais nem as definidas por GPO. Scripts locais podem executar; scripts de origem da internet continuam exigindo assinatura conforme a política. Se a empresa impuser bloqueio por GPO, é necessário o ajuste aprovado pelo administrador da política.
+
+Versão 0.10: consulte ACESSO-NAO-SUPERVISIONADO.md para o modo sem aceite por sessão, chave de proteção no Render, credenciais individuais e limites/revogação do RustDesk OSS.

@@ -22,7 +22,7 @@ public sealed class HardwareInfo
     public string OsVersion { get; set; } = "";
     public string OsBuild { get; set; } = "";
     public string Cpu { get; set; } = "";
-    public string AgentVersion { get; set; } = "0.9.0";
+    public string AgentVersion { get; set; } = "0.10.0";
     public long? RamBytes { get; set; }
     public List<DiskInfo> Disks { get; set; } = [];
     public List<AdapterInfo> Network { get; set; } = [];
