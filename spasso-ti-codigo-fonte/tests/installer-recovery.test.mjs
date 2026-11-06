@@ -12,8 +12,7 @@ test('explicit admin repair replaces a revoked token without changing inventory,
  const time=new Date().toISOString();await store.ingest(hash(old),report({status:'available',source:'WiFi',observedAt:time,measuredAt:time,latitude:0,longitude:0,accuracyMeters:50}));
  const numbering=await store.deviceManager.getSettings(),before=(await store.list())[0];
  await store.rotate(d.id,hash(token()));assert.equal(await store.connection(hash(old)),null);
- const e=new Enrollments(store),regular=await e.create({deviceType:'NT'});
- await assert.rejects(()=>e.redeem(regular.code,{name:'PC',existingBinding:true}),/Atualizar agente/);assert.equal(await e.inspect(regular.code),true);assert.equal((await store.list()).length,1);
+ const e=new Enrollments(store);
  const repair=await e.create({deviceType:'NT',deviceId:d.id});
  const result=await e.redeem(repair.code,{name:'PC',existingBinding:true});assert.equal(result.device.id,d.id);assert.equal(result.token.length,43);assert.equal('location' in result.device,false);assert.equal('hardware' in result.device,false);assert.equal('tokenHash' in result.device,false);
  const after=(await store.list())[0];for(const field of ['name','serial','model','status','receivedAt'])assert.deepEqual(after[field],before[field]);assert.deepEqual(after.location,before.location);assert.deepEqual(await store.deviceManager.getSettings(),numbering);
@@ -37,4 +36,16 @@ test('API distinguishes stale credential from expired link and authorizes target
  const used=await call('/agent/reinstall','POST',{code},{Authorization:'Bearer '+recovered.b.token});assert.equal(used.r.status,401);assert.equal(used.b.code,'install_link_invalid');
  const check=await call('/install/check','POST',{code});assert.equal(check.r.status,401);assert.equal(check.b.code,'install_link_invalid');
  const unknown=await call('/enrollments','POST',{deviceId:'00000000-0000-0000-0000-000000000000'});assert.equal(unknown.r.status,404);
+});
+test('a deleted PC can enroll again only through a fresh admin link despite its stale local configuration',async()=>{
+ const store=new MemoryStore();await createApp({password:'initpass',email:'admin@example.test',origin:'http://localhost:3000',production:false,store:'memory',onlineSeconds:180},store);
+ const enrollment=new Enrollments(store),originalLink=await enrollment.create({deviceType:'NT'});
+ const original=await enrollment.redeem(originalLink.code,{name:'PC-EXCLUIDO'});await store.deviceManager.remove(original.device.id);
+ assert.equal(await store.connection(hash(original.token)),null);assert.equal(await enrollment.redeem(originalLink.code,{name:'PC-EXCLUIDO',existingBinding:true}),null);
+ assert.equal(await enrollment.redeem('invalid',{name:'PC-EXCLUIDO',existingBinding:true}),null);assert.equal((await store.list()).length,0);
+ const expired=await enrollment.create({deviceType:'NT'},Date.now()-16*60000);assert.equal(await enrollment.redeem(expired.code,{name:'PC-EXCLUIDO',existingBinding:true}),null);
+ const fresh=await enrollment.create({deviceType:'NT'});assert.equal(await enrollment.reinstall(fresh.code,hash(original.token)),null);
+ const replacement=await enrollment.redeem(fresh.code,{name:'PC-EXCLUIDO',existingBinding:true});assert.notEqual(replacement.device.id,original.device.id);assert.equal((await store.list()).length,1);
+ assert.equal((await store.list())[0].location,null);assert.equal(await store.connection(hash(original.token)),null);assert.equal((await store.connection(hash(replacement.token))).id,replacement.device.id);
+ assert.equal(await enrollment.redeem(fresh.code,{name:'PC-EXCLUIDO',existingBinding:true}),null);assert.equal((await store.list()).length,1);
 });
