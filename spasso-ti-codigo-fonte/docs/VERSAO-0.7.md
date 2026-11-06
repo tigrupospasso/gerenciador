@@ -17,6 +17,7 @@ Um vínculo existente protegido ou do cadastro rápido do mesmo perfil é valida
 Se usar uma conta administrativa diferente, a permissão do Windows pertence a ela. Na sessão do colaborador será necessária a autorização inicial da geolocalização. O serviço já envia status antes disso.
 
 ## Manutenção pelo administrador
+Mesmo iniciada com privilégios elevados após instalar, a janela comum não oferece controles de manutenção. Para manutenção, o TI precisa abrir a cópia instalada como administrador com o argumento --setup.
 Usuários comuns não recebem menus para sair, pausar, trocar vínculo ou instalar/remover o serviço. Fechar minimiza para o ícone. Alterar arquivos em Program Files, a configuração protegida por DPAPI, o serviço e a desinstalação exige direitos administrativos. A interface mantém informações do monitoramento e acesso às permissões do Windows.
 
 O coletor da sessão não é um processo impossível de encerrar: o dono da sessão pode finalizar seus próprios processos ou revogar localização no Windows. O serviço SYSTEM continua enviando status e inventário. Sem coletor, o portal informa que aguarda coleta e preserva a data da última posição. Administradores locais sempre podem controlar o software. Não há bloqueio do Gerenciador de Tarefas, alteração de antivírus, ocultação do aplicativo ou bloqueio de privacidade.

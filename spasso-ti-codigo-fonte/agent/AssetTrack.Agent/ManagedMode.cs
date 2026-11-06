@@ -18,7 +18,7 @@ public partial class MainWindow
     private void ApplyManagedInterface()
     {
         AuthorizeLocationButton.Visibility = serviceMode && !preferences.WindowsAllowed ? Visibility.Visible : Visibility.Collapsed;
-        if (ServiceInstaller.IsAdministrator) return;
+        if (MaintenanceMode) return;
         InstallButton.Visibility = Visibility.Collapsed; ChangePairingButton.Visibility = Visibility.Collapsed;
         StopButton.Visibility = Visibility.Collapsed;
         if (preferences.Initialized && preferences.Authorized) { Consent.Visibility = Visibility.Collapsed; Approximate.Visibility = Visibility.Collapsed; StartButton.Visibility = Visibility.Collapsed; }
@@ -50,5 +50,6 @@ public partial class MainWindow
         OpenAgentWindow(); State.Text = "Não foi possível abrir a Assistência Rápida. Pressione Ctrl + Windows + Q. Se não estiver instalada, procure a equipe de TI para instalar pela Microsoft Store.";
     }
 }
+
 
 
