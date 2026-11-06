@@ -17,6 +17,7 @@ export class MemoryStore {
     if(r.location && (!d.location || r.location.measuredAt>=d.location.measuredAt)) d.location=r.location;
     return true;
   }
+  async connection(t){const d=[...this.devices.values()].find(d=>d.tokenHash===t);return d?{id:d.id}:null;}
   async close() {}
 }
 export class PgStore {
@@ -54,5 +55,6 @@ export class PgStore {
       measured_at=GREATEST(measured_at,$5)
       WHERE token_hash=$1`,[t,r.receivedAt,r.observedAt,r.status,l?.measuredAt??null,l?.longitude??null,l?.latitude??null,l?.accuracyMeters??null,l?.source??null,r.hardware?JSON.stringify(r.hardware):null])).rowCount>0;
   }
+  async connection(t){return (await this.pool.query('SELECT id FROM devices WHERE token_hash=$1',[t])).rows[0]??null;}
   async close(){await this.pool.end();}
 }

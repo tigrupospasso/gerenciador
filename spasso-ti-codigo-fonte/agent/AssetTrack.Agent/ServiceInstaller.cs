@@ -67,7 +67,7 @@ internal static class ServiceInstaller
             using (var service = new ServiceController(Protocol.ServiceName)) { service.Start(); service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30)); }
             using (var startup = Registry.LocalMachine.CreateSubKey(RunKey)) startup.SetValue("SpassoTI.UserAgent", "\"" + AgentPath + "\" --session-agent", RegistryValueKind.String);
             using (var marker = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\SpassoTI")) marker.SetValue("Installed", 1, RegistryValueKind.DWord);
-            using (var uninstall = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI")) { uninstall.SetValue("DisplayName", "Spasso TI"); uninstall.SetValue("Publisher", "Grupo Spasso"); uninstall.SetValue("DisplayVersion", "0.7.1"); uninstall.SetValue("UninstallString", "\"" + AgentPath + "\" --uninstall-service"); uninstall.SetValue("NoModify", 1); uninstall.SetValue("NoRepair", 1); }
+            using (var uninstall = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI")) { uninstall.SetValue("DisplayName", "Spasso TI"); uninstall.SetValue("Publisher", "Grupo Spasso"); uninstall.SetValue("DisplayVersion", "0.7.2"); uninstall.SetValue("UninstallString", "\"" + AgentPath + "\" --uninstall-service"); uninstall.SetValue("NoModify", 1); uninstall.SetValue("NoRepair", 1); }
             if (File.Exists(backup)) File.Delete(backup);
         } catch {
             if (existed) {
@@ -84,6 +84,7 @@ internal static class ServiceInstaller
         using (var marker = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\SpassoTI", true)) marker?.SetValue("Installed", 0, RegistryValueKind.DWord);
         Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI", false);
         if (File.Exists(MachineConfig.ConfigPath)) File.Delete(MachineConfig.ConfigPath);
+        var pending = Path.Combine(MachineConfig.DataFolder, "setup-pending.bin"); if (File.Exists(pending)) File.Delete(pending);
         // Known files only. No recursive deletion of Program Files or user data.
         foreach (var file in new[] { ServicePath, AgentPath }) try { if (!string.Equals(file, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) && File.Exists(file)) File.Delete(file); } catch (IOException) { }
     }

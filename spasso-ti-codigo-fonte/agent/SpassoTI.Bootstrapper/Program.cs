@@ -95,6 +95,26 @@ internal sealed class SetupWindow : Form
         }
         if(!File.Exists(Path.Combine(folder,"SpassoTI.Agent.exe"))||!File.Exists(Path.Combine(folder,"service","SpassoTI.Service.exe")))throw new IOException("Pacote incompleto.");
     }
+    private static string PendingPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"SpassoTI","setup-pending.bin"); } }
+    private static byte[] PendingEntropy { get { return Encoding.UTF8.GetBytes("SpassoTI.Setup.Pending.v1"); } }
+    private static string CodeHash(string code) { using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(code))).Replace("-","").ToLowerInvariant(); }
+    private static Dictionary<string,object> Pending(string code,Uri portal)
+    {
+        if(!File.Exists(PendingPath))return null;
+        var bytes=ProtectedData.Unprotect(File.ReadAllBytes(PendingPath),PendingEntropy,DataProtectionScope.LocalMachine);
+        var value=Program.Json.Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(bytes));
+        return (string)value["codeHash"]==CodeHash(code)&&(string)value["serverUrl"]==portal.GetLeftPart(UriPartial.Authority)?value:null;
+    }
+    private static void SavePending(string code,Uri portal,string token)
+    {
+        var json=Program.Json.Serialize(new{codeHash=CodeHash(code),serverUrl=portal.GetLeftPart(UriPartial.Authority),deviceToken=token});
+        File.WriteAllBytes(PendingPath,ProtectedData.Protect(Encoding.UTF8.GetBytes(json),PendingEntropy,DataProtectionScope.LocalMachine));
+    }
+    private static async Task<string> ErrorMessage(HttpResponseMessage response,string fallback)
+    {
+        try { var value=Program.Json.Deserialize<Dictionary<string,object>>(await response.Content.ReadAsStringAsync());return value.ContainsKey("error")?(string)value["error"]:fallback; }
+        catch { return fallback+" (HTTP "+(int)response.StatusCode+")."; }
+    }
     private async Task InstallAsync()
     {
         if(!Environment.Is64BitOperatingSystem)throw new IOException("Este instalador exige Windows x64.");
@@ -107,8 +127,23 @@ internal sealed class SetupWindow : Form
         if(portal.Scheme!="https"||portal.UserInfo.Length>0||portal.AbsolutePath!="/")throw new IOException("Portal do instalador inválido.");
         var folder=SecureTemporaryDirectory();
         var config=Path.Combine(folder,"device.json");
+        string token=null;bool resume=false;
         try {
             using(var client=new HttpClient(new HttpClientHandler { AllowAutoRedirect=false }) { Timeout=TimeSpan.FromMinutes(10) }) {
+                var pending=Pending(code,portal);
+                if(pending!=null){
+                    token=pending["deviceToken"] as string;
+                    if(token==null||!Regex.IsMatch(token,"^[A-Za-z0-9_-]{43}$"))throw new IOException("Credencial pendente inválida. Gere um novo link de atualização.");
+                    using(var probe=new HttpRequestMessage(HttpMethod.Get,new Uri(portal,"/api/agent/connection"))){
+                        probe.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
+                        using(var response=await client.SendAsync(probe)){if(!response.IsSuccessStatusCode)throw new IOException("A credencial pendente não é mais aceita. No portal, use Atualizar agente e gere outro link.");}
+                    }
+                    resume=true;Progress("Retomando a instalação já vinculada…");
+                }else{
+                    using(var response=await client.PostAsync(new Uri(portal,"/api/install/check"),new StringContent(Program.Json.Serialize(new{code=code}),Encoding.UTF8,"application/json"))){
+                        if(!response.IsSuccessStatusCode)throw new IOException(await ErrorMessage(response,"Não foi possível validar o link antes da instalação"));
+                    }
+                }
                 if(!HasRuntime()){
                     Progress("Preparando o componente oficial da Microsoft (.NET Desktop 10). Pode levar alguns minutos.");
                     var runtime=Program.Resource("runtime.json");var address=new Uri((string)runtime["url"]);
@@ -125,7 +160,7 @@ internal sealed class SetupWindow : Form
                     using(var process=Process.Start(start)){process.WaitForExit();if(process.ExitCode!=0&&process.ExitCode!=3010)throw new IOException("O componente Microsoft não concluiu a instalação ("+process.ExitCode+").");}
                 }
                 Progress("Preparando o agente e vinculando ao portal…");ExtractBundle(folder);
-                string token=null;
+                if(!resume){
                 var existingPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"SpassoTI","device.bin");
                 Dictionary<string,object> existing=null;
                 if(File.Exists(existingPath)){
@@ -145,7 +180,15 @@ internal sealed class SetupWindow : Form
                     using(var message=new HttpRequestMessage(HttpMethod.Post,new Uri(portal,"/api/agent/reinstall"))){
                         message.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
                         message.Content=new StringContent(Program.Json.Serialize(new{code=code}),Encoding.UTF8,"application/json");
-                        using(var response=await client.SendAsync(message)){if(!response.IsSuccessStatusCode)throw new IOException("Não foi possível validar o vínculo existente. Gere um novo link ou solicite manutenção ao TI.");}
+                        using(var response=await client.SendAsync(message)){
+                            if(response.StatusCode==HttpStatusCode.Conflict){
+                                var body=Program.Json.Serialize(new{code=code,name=Environment.MachineName,manufacturer="",model="",existingBinding=true});
+                                using(var recovery=await client.PostAsync(new Uri(portal,"/api/agent/enroll"),new StringContent(body,Encoding.UTF8,"application/json"))){
+                                    if(!recovery.IsSuccessStatusCode)throw new IOException(await ErrorMessage(recovery,"Não foi possível recuperar o vínculo"));
+                                    var reply=Program.Json.Deserialize<Dictionary<string,object>>(await recovery.Content.ReadAsStringAsync());token=reply["token"] as string;
+                                }
+                            }else if(!response.IsSuccessStatusCode)throw new IOException(await ErrorMessage(response,"Não foi possível validar o vínculo existente"));
+                        }
                     }
                 }else{
                     var body=Program.Json.Serialize(new{code=code,name=Environment.MachineName,manufacturer="",model=""});
@@ -155,7 +198,9 @@ internal sealed class SetupWindow : Form
                         token=reply["token"] as string;
                     }
                 }
+                }
                 if(token==null||!Regex.IsMatch(token,"^[A-Za-z0-9_-]{43}$"))throw new IOException("Credencial recebida inválida.");
+                SavePending(code,portal,token);
                 File.WriteAllText(config,Program.Json.Serialize(new{serverUrl=portal.GetLeftPart(UriPartial.Authority),deviceToken=token,intervalSeconds=60,allowHttpLoopback=false}),new UTF8Encoding(false));
             }
             Progress("Instalando o serviço automático e concluindo a configuração…");
@@ -167,12 +212,14 @@ internal sealed class SetupWindow : Form
             using(var process=Process.Start(new ProcessStartInfo(executable,"--bootstrap-install \""+config+"\""){UseShellExecute=false})){
                 process.WaitForExit();if(process.ExitCode!=0)throw new IOException("O serviço não foi instalado. Procure o TI; a credencial protegida foi preservada para diagnóstico.");
             }
+            if(File.Exists(PendingPath))File.Delete(PendingPath);
         }finally{
             // Remove the temporary credential only on successful consumption by the agent.
             // A failure retains it in the directory restricted to administrators/SYSTEM.
         }
     }
 }
+
 
 
 

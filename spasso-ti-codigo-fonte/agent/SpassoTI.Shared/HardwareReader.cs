@@ -17,7 +17,7 @@ public sealed class HardwareInfo
     public string OsVersion { get; set; } = "";
     public string OsBuild { get; set; } = "";
     public string Cpu { get; set; } = "";
-    public string AgentVersion { get; set; } = "0.7.1";
+    public string AgentVersion { get; set; } = "0.7.2";
     public long? RamBytes { get; set; }
     public List<DiskInfo> Disks { get; set; } = [];
     public List<AdapterInfo> Network { get; set; } = [];
