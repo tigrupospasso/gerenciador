@@ -31,8 +31,8 @@ internal static class UltraVncProvision
  }
  internal static void StopOwned(){try{UltraVnc.ValidateService();using var s=new ServiceController("uvnc_service");if(s.Status!=ServiceControllerStatus.Stopped)s.Stop();}catch(InvalidOperationException){} }
  private static async Task DisableManagedLegacy(CancellationToken ct){
-  // A revision marker establishes that Spasso TI provisioned this legacy client.
-  if(!File.Exists(Path.Combine(MachineConfig.DataFolder,"remote-access-revision.txt")))return;
+  // Migration is explicitly authorized for this enrolled machine. Disable the standard legacy client only after SecureVNC is verified.
+  if(!File.Exists(MachineConfig.ConfigPath))return;
   var legacy=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"RustDesk","rustdesk.exe");
   using var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\RustDesk");
   var image=(key?.GetValue("ImagePath") as string??"").Trim();

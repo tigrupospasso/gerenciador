@@ -19,7 +19,7 @@ O agente e o servidor remoto iniciam com o Windows, antes do login. Não precisa
 - Cabo e Wi-Fi funcionam quando a rede permite comunicação entre eles. Rede de convidados, isolamento de clientes, VLANs e regras da empresa podem bloquear. Nesta versão a regra automática usa `LocalSubnet`; redes internas roteadas diferentes exigem ajuste explícito da regra pelo TI.
 - O portal consulta a confirmação do serviço, incluindo a oferta do protocolo SecureVNC e a ausência de autenticação RFB sem criptografia. Isso confirma a preparação local; a conexão real também depende do caminho de rede entre os dois PCs.
 - **Reparar instalação** gera a atualização vinculada ao mesmo equipamento, sem copiar IP ou senha. O serviço tenta novamente sozinho se o download ou o portal estiverem indisponíveis. Uma instalação UltraVNC de outra origem usando o mesmo serviço não será sobrescrita; o TI deve resolver o conflito.
-- O Spasso TI desativa o serviço RustDesk antigo somente quando há o marcador de credencial provisionada por este projeto e depois de confirmar o novo servidor criptografado. Não apaga dados de instalações independentes nem remove os antigos servidores hbbs/hbbr da demonstração.
+- Após confirmar o novo servidor criptografado, o Spasso TI desativa o serviço do cliente RustDesk na instalação padrão e encerra os processos desse executável. Não apaga suas configurações nem remove os antigos servidores hbbs/hbbr da demonstração. Uma instalação em caminho diferente é tratada como conflito e exige manutenção do TI.
 
 ## Autenticação e proteção
 
