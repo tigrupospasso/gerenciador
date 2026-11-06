@@ -1,4 +1,4 @@
-# Spasso TI — versão 0.6
+# Spasso TI — versão 0.7
 
 Projeto completo: painel com a logo do Grupo Spasso, inventário, mapa, gestão de usuários, API, PostgreSQL/PostGIS e agente Windows com consentimento.
 
@@ -33,7 +33,7 @@ No computador que hospeda o Docker, abra .env e defina ADMIN_EMAIL e ADMIN_PASSW
 
 ## Agente automático no Windows
 
-Extraia todo o spasso-ti-instalador.zip e execute INSTALAR.cmd. O serviço envia status antes do login. O coletor inicia na sessão autorizada e fechar a janela minimiza para o ícone junto ao relógio. Cada perfil Windows exige autorização inicial de localização. Veja **docs/INSTALACAO-AUTOMATICA.md** para atualizar o portal, instalar, validar e remover.
+Use Cadastro rápido no portal e abra o link no navegador do PC. Baixe o único instalador e execute como administrador. Veja docs/VERSAO-0.7.md. O serviço envia status antes do login. O coletor inicia na sessão autorizada e fechar a janela minimiza para o ícone junto ao relógio. Cada perfil Windows exige autorização inicial de localização. Veja **docs/INSTALACAO-AUTOMATICA.md** para atualizar o portal, instalar, validar e remover.
 
 No modo portátil, fechar encerra a coleta. Cadastro rápido vincula sem editar .env.
 
@@ -71,7 +71,7 @@ O mapa utiliza Leaflet e tiles OpenStreetMap: o navegador envia IP e área consu
 
 ## Cadastro rápido pelo AnyDesk
 
-Clique em Cadastro rápido no portal, gere um link temporário e cole no agente portátil aberto no PC de destino. O nome da máquina é cadastrado automaticamente, sem editar .env. Detalhes: docs/CADASTRO-RAPIDO.md.
+Clique em Cadastro rápido, gere um link temporário e abra no navegador do PC de destino para baixar o instalador simplificado. O nome da máquina é cadastrado automaticamente, sem editar .env. Detalhes: docs/CADASTRO-RAPIDO.md.
 
 ## Diagnóstico de localização
 
@@ -80,3 +80,4 @@ O agente 0.4 mostra origem/precisão/horário do Windows e permite autorizar est
 ## Gerenciar equipamentos
 
 Administradores podem editar, renomear e excluir equipamentos e configurar o próximo número dos padrões spnt/spdt. O próximo notebook começa em spnt109 e a sequência de desktop é ajustável separadamente. Veja docs/GERENCIAR-DISPOSITIVOS.md. Renomear mantém o vínculo e a última posição; não renomeia o Windows.
+

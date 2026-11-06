@@ -26,7 +26,7 @@ public partial class MainWindow
         try {
             var link = new Uri(PairLink.Text.Trim(), UriKind.Absolute);
             if (link.Scheme != "https" && !(link.Scheme == "http" && link.IsLoopback)) throw new Exception();
-            if (link.AbsolutePath != "/" || link.Query.Length != 0 || link.UserInfo.Length != 0 || !link.Fragment.StartsWith("#pair=")) throw new Exception();
+            if ((link.AbsolutePath != "/" && link.AbsolutePath != "/install") || link.Query.Length != 0 || link.UserInfo.Length != 0 || !link.Fragment.StartsWith("#pair=")) throw new Exception();
             code = link.Fragment[6..];
             if (!Regex.IsMatch(code, "^[A-Za-z0-9_-]{43}$")) throw new Exception();
             root = new Uri(link.GetLeftPart(UriPartial.Authority));
@@ -39,9 +39,9 @@ public partial class MainWindow
             string manufacturer = "", model = "";
             try {
                 var information = new EasClientDeviceInformation();
-                if (string.IsNullOrWhiteSpace(information.SystemSku)) {
+                {
                     manufacturer = information.SystemManufacturer ?? ""; model = information.SystemProductName ?? "";
-                } else model = information.SystemSku;
+                }
             } catch { /* Hardware metadata is optional; never invent it. */ }
             static string Limit(string value) => value.Length > 160 ? value[..160] : value;
             using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(90) };

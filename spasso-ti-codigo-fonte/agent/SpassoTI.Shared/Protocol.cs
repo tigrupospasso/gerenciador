@@ -29,6 +29,7 @@ public static class Protocol
 }
 public sealed class AgentReport
 {
+    public HardwareInfo? Hardware { get; set; }
     public string Status { get; set; } = "unavailable";
     public DateTimeOffset ObservedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? MeasuredAt { get; set; }
@@ -47,9 +48,12 @@ public sealed class AgentReport
     public AgentReport Heartbeat() => new() { Status = Status, ObservedAt = DateTimeOffset.UtcNow, MeasuredAt = MeasuredAt, Latitude = Latitude, Longitude = Longitude, AccuracyMeters = AccuracyMeters, Source = Source };
 }
 public sealed class PipeRequest { public string? Command { get; set; } public AgentReport? Report { get; set; } }
+public sealed record SupportRequest(string Id, string Kind, DateTimeOffset ExpiresAt);
+public sealed class ReportReply { public List<SupportRequest> SupportRequests { get; set; } = []; }
 public sealed class ServiceReply
 {
     public bool Ok { get; set; }
+    public List<SupportRequest> SupportRequests { get; set; } = [];
     public string? PortalUrl { get; set; }
     public DateTimeOffset? LastServerContact { get; set; }
     public string? LastError { get; set; }

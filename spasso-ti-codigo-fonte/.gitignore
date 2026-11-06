@@ -1,0 +1,17 @@
+.env
+node_modules/
+data/
+**/bin/
+**/obj/
+agent/**/.env
+agent/publish/
+*.dump
+*.zip
+
+ACESSO-INICIAL.txt
+
+agent/installer/
+windows-payload/
+windows-setup/
+installer-payload/
+downloads/*.exe

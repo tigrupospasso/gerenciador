@@ -25,9 +25,11 @@ public partial class MainWindow
         Consent.IsChecked = preferences.Authorized; Approximate.IsChecked = preferences.Approximate;
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Abrir Spasso TI", null, (_, _) => Dispatcher.Invoke(OpenAgentWindow));
+        if (ServiceInstaller.IsAdministrator) {
         menu.Items.Add("Pausar localização", null, (_, _) => Dispatcher.Invoke(async () => await PauseTrackingAsync()));
         menu.Items.Add("Retomar localização", null, (_, _) => Dispatcher.Invoke(async () => { OpenAgentWindow(); await StartTrackingAsync(false); }));
         menu.Items.Add("Sair do agente de localização", null, (_, _) => Dispatcher.Invoke(() => { exitRequested = true; System.Windows.Application.Current.Shutdown(); }));
+        }
         tray = new Forms.NotifyIcon { Icon = System.Drawing.SystemIcons.Information, Text = "Spasso TI - agente de localização", Visible = true, ContextMenuStrip = menu };
         tray.DoubleClick += (_, _) => Dispatcher.Invoke(OpenAgentWindow);
         Closed += (_, _) => { tray.Visible = false; tray.Dispose(); };
@@ -40,7 +42,7 @@ public partial class MainWindow
     {
         if (!exitRequested && serviceMode) {
             e.Cancel = true; preferences.Initialized = true; SavePreferences(); Hide(); ShowInTaskbar = false;
-            tray?.ShowBalloonTip(2500, "Spasso TI", "O agente continua na área de notificação. Use o menu para abrir, pausar ou sair. O serviço continua enviando o status do PC.", Forms.ToolTipIcon.Info);
+            tray?.ShowBalloonTip(2500, "Spasso TI", "O agente continua na área de notificação. A janela foi minimizada. O monitoramento corporativo continua ativo. Procure o TI para manutenção.", Forms.ToolTipIcon.Info);
         }
         base.OnClosing(e);
     }
@@ -54,6 +56,8 @@ public partial class MainWindow
             if (attempt + 1 < attempts) await Task.Delay(1500);
         }
         if (serviceMode) {
+            ApplyManagedInterface();
+            StartSupportPolling();
             if (Environment.GetCommandLineArgs().Contains("--configure-session")) { OpenAgentWindow(); if (preferences.Authorized) await StartTrackingAsync(false); }
             else if (startup && preferences.Authorized) await StartTrackingAsync(true);
             else if (startup && !preferences.Initialized) { OpenAgentWindow(); State.Text = "Autorize uma vez a coleta de localização para este usuário Windows. O serviço já envia o status do computador."; }

@@ -18,6 +18,26 @@ export class Enrollments {
     else{for(const [key,value]of this.pending)if(value.expiresAt<new Date(now).toISOString())this.pending.delete(key);this.pending.set(hash(code),{preset,expiresAt,used:false});}
     return {code,expiresAt};
   }
+  async inspect(code,now=Date.now()){
+    if(typeof code!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(code))return false;
+    if(this.store.pool)return (await this.store.pool.query('SELECT 1 FROM agent_enrollments WHERE code_hash=$1 AND consumed_at IS NULL AND expires_at>$2',[hash(code),new Date(now).toISOString()])).rowCount>0;
+    const e=this.pending.get(hash(code));return !!e&&!e.used&&e.expiresAt>new Date(now).toISOString();
+  }
+  async reinstall(code,tokenHash,now=Date.now()){
+    if(typeof code!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(code))return null;
+    const timestamp=new Date(now).toISOString(),codeHash=hash(code);
+    if(this.store.pool){
+      const client=await this.store.pool.connect();try{
+        await client.query('BEGIN');
+        const entry=(await client.query('SELECT expires_at,consumed_at FROM agent_enrollments WHERE code_hash=$1 FOR UPDATE',[codeHash])).rows[0];
+        const d=(await client.query('SELECT id FROM devices WHERE token_hash=$1',[tokenHash])).rows[0];
+        if(!entry||entry.consumed_at||entry.expires_at.getTime()<=now||!d){await client.query('ROLLBACK');return null;}
+        await client.query('UPDATE agent_enrollments SET consumed_at=$2 WHERE code_hash=$1',[codeHash,timestamp]);await client.query('COMMIT');return {id:d.id};
+      }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+    }
+    const entry=this.pending.get(codeHash),d=[...this.store.devices.values()].find(d=>d.tokenHash===tokenHash);
+    if(!entry||entry.used||entry.expiresAt<=timestamp||!d)return null;entry.used=true;return {id:d.id};
+  }
   async redeem(code,body,now=Date.now()){
     if(typeof code!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(code))return null;
     const secret=token(),codeHash=hash(code),timestamp=new Date(now).toISOString();
@@ -38,3 +58,4 @@ export class Enrollments {
     catch(error){entry.used=false;throw error;}
   }
 }
+
