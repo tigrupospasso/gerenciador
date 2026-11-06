@@ -6,11 +6,13 @@ import { hash,token,inventory,report,publicDevice } from './domain.mjs';
 import { MemoryUsers,PgUsers,email,secret,fields as userFields,credentials,verify,publicUser } from './users.mjs';
 import {Enrollments,enrollmentFields} from './enrollment.mjs';
 import {SupportRequests} from './support.mjs';
+import {AddressLookup} from './address.mjs';
 import {DeviceManager} from './devices.mjs';
 export async function createApp(config, store) {
   secret(config.password);email(config.email);
   if(!/^https?:\/\//.test(config.origin)) throw Error('PUBLIC_ORIGIN inválida.');
   if(config.production && !config.origin.startsWith('https://')) throw Error('Produção exige HTTPS.');
+  const addresses=config.addressLookup??new AddressLookup({endpoint:config.geocoderUrl,enabled:config.geocoderEnabled??true,origin:config.origin});
   const sessions=new Map(), buckets=new Map();
   await store.init();
   const users=store.users??(store.pool?new PgUsers(store.pool):new MemoryUsers());store.users=users;
@@ -42,7 +44,7 @@ export async function createApp(config, store) {
           let binary;try{binary=await readFile(new URL('../downloads/SpassoTI.Setup.exe',import.meta.url));}catch{return send(503,{error:'O instalador desta versão ainda não foi publicado pelo administrador.'});}
           res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="SpassoTI-'+b.code+'.exe"'});res.end(binary);return;
         }
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.8.0',freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.8.1',freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
         if(path==='/api/agent/reinstall' && method==='POST'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link.'});const d=await enrollments.reinstall(b.code,hash(auth.slice(7)));if(!d)return send(409,{code:'existing_binding_invalid',error:'A credencial antiga não é mais aceita. Use Atualizar agente no equipamento do portal.'});
@@ -87,6 +89,12 @@ export async function createApp(config, store) {
           console.info('audit: own password changed',currentUser.id);return send(200,{ok:true,relogin:true});
         }
         if(path==='/api/devices' && method==='GET')return send(200,(await store.list()).map(d=>publicDevice(d,config.onlineSeconds)));
+        const addressMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/address$/);
+        if(addressMatch && method==='GET'){
+          if(!limit('address:'+currentUser.id,30))return send(429,{error:'Aguarde para consultar outro endereço.'});
+          const d=(await store.list()).find(d=>d.id===addressMatch[1]);if(!d)return send(404,{error:'Equipamento não encontrado.'});
+          return send(200,{...await addresses.lookup(d.location),position:d.location?{latitude:d.location.latitude,longitude:d.location.longitude,measuredAt:d.location.measuredAt}:null});
+        }
         if(currentUser.role!=='admin')return send(403,{error:'Este recurso exige perfil Administrador.'});
         const supportMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/support$/);
         if(supportMatch && method==='POST'){
@@ -147,7 +155,7 @@ if(process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]) {
   if(!['memory','postgres'].includes(e.STORE??'postgres'))throw Error('STORE inválido.');
   if(production && e.STORE==='memory')throw Error('Produção exige PostgreSQL.');
   const store=e.STORE==='memory'?new MemoryStore():new PgStore((await import('./db.mjs')).createPool(e));
-  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
+  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',geocoderUrl:e.GEOCODER_URL,geocoderEnabled:e.GEOCODER_ENABLED!=='false',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
   server.listen(Number(e.PORT??3000),e.HOST??'127.0.0.1',()=>console.log(`Spasso TI: ${e.PUBLIC_ORIGIN}; armazenamento ${e.STORE??'postgres'}`));
   for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(async()=>{await store.close();process.exit(0);}));
 }

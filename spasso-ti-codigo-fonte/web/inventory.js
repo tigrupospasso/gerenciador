@@ -1,3 +1,23 @@
+const addressCache=new Map(),addressPending=new Map();
+async function showMapAddress(device,parent){
+ const l=device.location;
+ const block=node('section','','info-section map-address');block.append(node('h3','Endereço de referência do ponto no mapa'));
+ const content=node('div');block.append(content);parent.append(block);
+ if(!l){content.append(node('p','Aguardando coordenadas para consultar o endereço.','muted'));return;}
+ block.append(node('p',approximate(l)||l.accuracyMeters>100?'Referência do centro da área estimada. Cidade, bairro, rua e CEP não confirmam o endereço do computador.':'Endereço associado às coordenadas da última medição. Não confirma imóvel, sala ou andar.','section-note'));
+ const attribution=node('a','Dados © OpenStreetMap · consulta Photon','address-attribution');attribution.href='https://www.openstreetmap.org/copyright';attribution.target='_blank';attribution.rel='noopener';block.append(attribution);
+ content.append(node('p','Consultando endereço do ponto…','muted'));content.setAttribute('aria-live','polite');
+ const key=device.id+':'+l.latitude+':'+l.longitude;
+ const load=async()=>{let cached=addressCache.get(key);if(cached?.expires>Date.now())return cached.value;
+  if(!addressPending.has(key)){const promise=api('/devices/'+device.id+'/address').then(value=>{if(addressCache.size>500)addressCache.clear();addressCache.set(key,{value,expires:Date.now()+(value.status==='available'?86400000:120000)});return value;}).finally(()=>addressPending.delete(key));addressPending.set(key,promise);}return addressPending.get(key);};
+ try{const result=await load();if(!block.isConnected)return;content.replaceChildren();
+  if(result.position&&(result.position.latitude!==l.latitude||result.position.longitude!==l.longitude)){content.append(node('p','A posição foi atualizada durante a consulta. Selecione novamente Localização para consultar o novo ponto.','muted'));return;}
+  if(result.status==='available'){
+   const grid=node('dl','','info-grid');for(const [label,key]of [['Cidade','city'],['Bairro','district'],['Rua','street'],['CEP','postcode']]){const cell=node('div','','info-cell');cell.append(node('dt',label),node('dd',result.address?.[key]||'Não informado no mapa'));grid.append(cell);}content.append(grid);
+  }else content.append(node('p',result.status==='no-position'?'Sem coordenadas para consulta.':result.status==='disabled'?'Consulta de endereço desativada.':result.status==='not-found'?'O mapa não retornou um endereço para este ponto.':'Consulta de endereço indisponível no momento. As coordenadas e o mapa continuam disponíveis.','muted'));
+ }catch{if(block.isConnected)content.replaceChildren(node('p','Não foi possível consultar o endereço agora. Tente novamente mais tarde.','muted'));}
+}
+
 const sizeText=v=>Number.isFinite(v)?(v/1073741824).toLocaleString('pt-BR',{maximumFractionDigits:1})+' GB':'Não informado';
 const serialOrigin=h=>({BIOS:'BIOS / SMBIOS',SystemProduct:'Identificação do fabricante',Chassis:'Serial do chassi'}[h?.serialSource]||'Origem não informada pelo agente');
 const nonempty=v=>typeof v==='string'&&v.trim().length>0;
@@ -11,7 +31,8 @@ function parkLocationMap(){const box=$('#location-map-box');if(box)$('#map-parki
 function selectDetailTab(key,focus=false){
  detailTab=key;const tabs=[...document.querySelectorAll('#detail [role=tab]')];
  for(const tab of tabs){const active=tab.dataset.tab===key;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;const panel=document.getElementById(tab.getAttribute('aria-controls'));if(panel)panel.hidden=!active;if(active&&focus)tab.focus();}
- if(key==='localizacao'&&map)requestAnimationFrame(()=>{map.invalidateSize();const d=devices.find(d=>d.id===selected);if(d?.location){const l=d.location;const circle=L.circle([l.latitude,l.longitude],{radius:l.accuracyMeters});map.fitBounds(circle.getBounds(),{maxZoom:approximate(l)?12:16,padding:[30,30]});}});
+ if(key==='localizacao'){const d=devices.find(d=>d.id===selected),host=$('#address-host');if(d&&host&&!host.childElementCount)showMapAddress(d,host);}
+ if(key==='localizacao'&&map)requestAnimationFrame(()=>{map.invalidateSize();const d=devices.find(d=>d.id===selected);if(d?.location){const l=d.location;const bounds=L.latLng(l.latitude,l.longitude).toBounds(l.accuracyMeters*2);map.fitBounds(bounds,{maxZoom:approximate(l)?12:16,padding:[30,30]});}});
 }
 function actionLink(text,href,cls='secondary'){
  const link=node('a',text,cls+' action-link');link.href=href;return link;
@@ -54,7 +75,7 @@ function appendInventoryDetails(d){
  const view=node('button','Ver localização no mapa','secondary');view.onclick=()=>selectDetailTab('localizacao');location.append(view);summary.append(location);
  if(h)infoGrid('Configuração principal',[['Windows',h.osName],['Processador',h.cpu],['RAM',sizeText(h.ramBytes)],['Usuário ativo',(h.sessions??[]).filter(s=>s.state==='Ativa').map(s=>s.user).join(', ')||'Nenhuma sessão ativa informada']],summary);
  else emptyInfo(summary,'Aguardando o agente enviar o inventário automático.');
- const locationPanel=panels.localizacao;locationPanel.append($('#location-map-box'));
+ const locationPanel=panels.localizacao;locationPanel.append($('#location-map-box'));const addressHost=node('div');addressHost.id='address-host';locationPanel.append(addressHost);
  infoGrid('Última posição conhecida',[['Coleta',deviceStatus(d)],['Origem',d.location?(sourceLabels[d.location.source]||sourceLabels.Legacy):'Sem medição'],['Precisão',d.location?'± '+accuracyText(d.location.accuracyMeters):'Sem medição'],['Horário da medição',time(d.location?.measuredAt)],['Latitude',d.location?String(d.location.latitude):'Não disponível'],['Longitude',d.location?String(d.location.longitude):'Não disponível']],locationPanel);
  locationPanel.append(node('p','Uma medição antiga não confirma a posição atual. A precisão é fornecida pelo Windows; estimativas por IP podem abranger quilômetros.','section-note'));
  if(h){
