@@ -15,7 +15,7 @@ test('explicit admin repair replaces a revoked token without changing inventory,
  const e=new Enrollments(store),regular=await e.create({deviceType:'NT'});
  await assert.rejects(()=>e.redeem(regular.code,{name:'PC',existingBinding:true}),/Atualizar agente/);assert.equal(await e.inspect(regular.code),true);assert.equal((await store.list()).length,1);
  const repair=await e.create({deviceType:'NT',deviceId:d.id});
- const result=await e.redeem(repair.code,{name:'PC',existingBinding:true});assert.equal(result.device.id,d.id);assert.equal(result.token.length,43);
+ const result=await e.redeem(repair.code,{name:'PC',existingBinding:true});assert.equal(result.device.id,d.id);assert.equal(result.token.length,43);assert.equal('location' in result.device,false);assert.equal('hardware' in result.device,false);assert.equal('tokenHash' in result.device,false);
  const after=(await store.list())[0];for(const field of ['name','serial','model','status','receivedAt'])assert.deepEqual(after[field],before[field]);assert.deepEqual(after.location,before.location);assert.deepEqual(await store.deviceManager.getSettings(),numbering);
  assert.equal((await store.connection(hash(result.token))).id,d.id);assert.equal(await e.redeem(repair.code,{name:'PC'}),null);assert.equal((await store.list()).length,1);
 });
