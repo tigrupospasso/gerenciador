@@ -1,6 +1,13 @@
 using System;using System.IO;using System.Net.Http;using System.Net.Http.Headers;using System.Diagnostics;using System.Security.Cryptography;using System.Collections.Generic;using System.Text.RegularExpressions;using System.Threading.Tasks;
 internal static class RemoteInstaller {
  internal static async Task InstallAsync(Uri portal,string token,string folder,Action<string> progress){
+  var lockPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"SpassoTI","remote-access-operation.lock");
+  FileStream operation=null;
+  for(var attempt=0;attempt<120;attempt++){try{operation=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);break;}catch(IOException){await Task.Delay(500);}}
+  if(operation==null)throw new IOException("A configuração remota está ocupada. Aguarde e tente novamente.");
+  using(operation)await InstallCoreAsync(portal,token,folder,progress);
+ }
+ private static async Task InstallCoreAsync(Uri portal,string token,string folder,Action<string> progress){
   Dictionary<string,object> settings;
   using(var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(30)}){
    client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);

@@ -10,6 +10,9 @@ internal static class RemoteAccessSync
  private sealed class Policy { public Policy() {} public bool Enabled { get; set; } public string Revision { get; set; } = ""; public string Password { get; set; } = ""; }
  private static readonly string Marker=Path.Combine(MachineConfig.DataFolder,"remote-access-revision.txt");
  internal static async Task ApplyAsync(HttpClient client,MachineConfig config,CancellationToken ct){
+  FileStream operation;
+  try{operation=new FileStream(Path.Combine(MachineConfig.DataFolder,"remote-access-operation.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}catch(IOException){return;}
+  using var operationLease=operation;
   var policy=await Call(client,config,"provision",new{},ct);if(policy==null)return;
   var file=RustDeskClient.Executable();
   if(!policy.Enabled){if(file!=null&&File.Exists(Marker)){await Option(file,"approve-mode","click",ct);File.Delete(Marker);}return;}

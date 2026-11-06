@@ -58,7 +58,7 @@ export async function createApp(config, store) {
           if(path.endsWith('/provision'))return send(200,await remoteAccess.provision(d.id,policy));
           const ok=path.endsWith('/confirm')?await remoteAccess.confirm(d.id,await body()):await remoteAccess.failure(d.id,await body());return ok?send(200,{ok:true}):send(409,{error:'Configuração de acesso substituída. Tente novamente.'});
         }
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.10.0',rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.10.1',rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
         if(path==='/api/agent/reinstall' && method==='POST'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link.'});const d=await enrollments.reinstall(b.code,hash(auth.slice(7)));if(!d)return send(409,{code:'existing_binding_invalid',error:'A credencial antiga não é mais aceita. Use Atualizar agente no equipamento do portal.'});
