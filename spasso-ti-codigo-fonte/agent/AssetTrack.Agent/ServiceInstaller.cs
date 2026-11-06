@@ -60,6 +60,7 @@ internal static class ServiceInstaller
             if (!sameAgent) File.Copy(sourceAgent, AgentPath, true);
             if (!string.Equals(sourceService, ServicePath, StringComparison.OrdinalIgnoreCase)) File.Copy(sourceService, ServicePath, true);
             configuration.SaveProtected();
+            var firewallMarker=Path.Combine(MachineConfig.DataFolder,"ultravnc-firewall-v1");if(File.Exists(firewallMarker))File.Delete(firewallMarker);
             Sc(existed ? "config" : "create", Protocol.ServiceName, "binPath=", "\"" + ServicePath + "\"", "start=", "auto", "DisplayName=", "Spasso TI - Monitoramento corporativo");
             Sc("description", Protocol.ServiceName, "Envia status do computador ao portal Spasso TI. A localização é fornecida pelo agente visível na sessão autorizada do usuário.");
             Sc("sdset", Protocol.ServiceName, "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWLORC;;;AU)");
