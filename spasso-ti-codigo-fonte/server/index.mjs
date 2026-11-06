@@ -5,6 +5,7 @@ import { MemoryStore,PgStore } from './store.mjs';
 import { hash,token,inventory,report,publicDevice } from './domain.mjs';
 import { MemoryUsers,PgUsers,email,secret,fields as userFields,credentials,verify,publicUser } from './users.mjs';
 import {Enrollments,enrollmentFields} from './enrollment.mjs';
+import {SupportRequests} from './support.mjs';
 import {DeviceManager} from './devices.mjs';
 export async function createApp(config, store) {
   secret(config.password);email(config.email);
@@ -16,6 +17,7 @@ export async function createApp(config, store) {
   await users.init();await users.bootstrap(config.email,config.password);
   const deviceManager=store.deviceManager??new DeviceManager(store);store.deviceManager=deviceManager;await deviceManager.init();
   const enrollments=new Enrollments(store,deviceManager);await enrollments.init();
+  const support=new SupportRequests(store);await support.init();
   function limit(key,max) {
     const now=Date.now(); if(buckets.size>10000) for(const [k,v] of buckets) if(v.until<now)buckets.delete(k);
     const b=buckets.get(key); if(!b || b.until<now){buckets.set(key,{n:1,until:now+60000});return true;} return ++b.n<=max;
@@ -31,8 +33,19 @@ export async function createApp(config, store) {
       if(path==='/healthz' && method==='GET')return send(200,{status:'ok'});
       if(path.startsWith('/api/')) {
         if(!limit('all:'+req.socket.remoteAddress,600))return send(429,{error:'Limite de requisições.'});
-        if(method!=='GET' && !['/api/agent/report','/api/agent/enroll'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.6',locationSources:true,backgroundHeartbeat:true});
+        if(method!=='GET' && !['/api/agent/report','/api/agent/enroll','/api/agent/reinstall'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
+        if(path==='/api/install/download' && method==='POST'){
+          if(!limit('download:'+req.socket.remoteAddress,6))return send(429,{error:'Aguarde um minuto.'});
+          const b=await body();if(!await enrollments.inspect(b.code))return send(401,{error:'Link inválido, expirado ou já utilizado.'});
+          let binary;try{binary=await readFile(new URL('../downloads/SpassoTI.Setup.exe',import.meta.url));}catch{return send(503,{error:'O instalador desta versão ainda não foi publicado pelo administrador.'});}
+          res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="SpassoTI-'+b.code+'.exe"'});res.end(binary);return;
+        }
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
+        if(path==='/api/agent/reinstall' && method==='POST'){
+          const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
+          const b=await body(),d=await enrollments.reinstall(b.code,hash(auth.slice(7)));if(!d)return send(401,{error:'Vínculo revogado ou link expirado. Solicite ao TI uma nova vinculação.'});
+          console.info('audit: agent reinstall',d.id);return send(200,{device:d});
+        }
         if(path==='/api/agent/enroll' && method==='POST'){
           if(!limit('enroll:'+req.socket.remoteAddress,15))return send(429,{error:'Aguarde um minuto antes de tentar vincular novamente.'});
           const b=await body();const result=await enrollments.redeem(b.code,b);
@@ -56,7 +69,7 @@ export async function createApp(config, store) {
           if(!limit('agent:'+hash(auth),30))return send(429,{error:'Aguarde.'});
           const r=report(await body());
           if(!await store.ingest(hash(auth.slice(7)),r))return send(401,{error:'Token revogado ou inválido.'});
-          return send(200,{receivedAt:r.receivedAt});
+          return send(200,{receivedAt:r.receivedAt,supportRequests:await support.deliver(hash(auth.slice(7)))});
         }
         const cookie=(req.headers.cookie??'').split(';').map(s=>s.trim()).find(s=>s.startsWith('assettrack='))?.slice(11);
         const session=cookie && sessions.get(hash(cookie));
@@ -73,6 +86,13 @@ export async function createApp(config, store) {
         }
         if(path==='/api/devices' && method==='GET')return send(200,(await store.list()).map(d=>publicDevice(d,config.onlineSeconds)));
         if(currentUser.role!=='admin')return send(403,{error:'Este recurso exige perfil Administrador.'});
+        const supportMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/support$/);
+        if(supportMatch && method==='POST'){
+          const d=(await store.list()).find(d=>d.id===supportMatch[1]);if(!d)return send(404,{error:'Equipamento não encontrado.'});
+          if(!publicDevice(d,config.onlineSeconds).online)return send(409,{error:'Equipamento offline. Aguarde o próximo contato.'});
+          if(!limit('support:'+d.id,2))return send(429,{error:'Uma solicitação já foi enviada. Aguarde um minuto.'});
+          const request=await support.create(d.id,currentUser.id);console.info('audit: support requested',currentUser.id,d.id,request.id);return send(201,request);
+        }
         if(path==='/api/settings/numbering' && method==='GET')return send(200,await deviceManager.getSettings());
         if(path==='/api/settings/numbering' && method==='POST'){await deviceManager.setSettings(await body());return send(200,await deviceManager.getSettings());}
         const deviceMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})$/);
@@ -80,7 +100,7 @@ export async function createApp(config, store) {
         if(deviceMatch && method==='DELETE'){if(!await deviceManager.remove(deviceMatch[1]))return send(404,{error:'Equipamento não encontrado.'});console.info('audit: device deleted',currentUser.id,deviceMatch[1]);return send(200,{ok:true});}
         if(path==='/api/enrollments' && method==='POST'){
           const {code,expiresAt}=await enrollments.create(enrollmentFields(await body()));
-          return send(201,{link:new URL('/#pair='+code,config.origin).toString(),expiresAt});
+          return send(201,{link:new URL('/install#pair='+code,config.origin).toString(),expiresAt});
         }
         if(path==='/api/users' && method==='GET')return send(200,(await users.list()).map(publicUser));
         if(path==='/api/users' && method==='POST'){
@@ -107,7 +127,7 @@ export async function createApp(config, store) {
         if(match && method==='POST'){const secret=token();if(!await store.rotate(match[1],hash(secret)))return send(404,{error:'Equipamento não encontrado.'});console.info('audit: token rotated',match[1]);return send(200,{token:secret});}
         return send(404,{error:'Rota não encontrada.'});
       }
-      const assets={'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/devices.js':['../web/devices.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/devices.css':['../web/devices.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
+      const assets={'/install':['../web/install.html','text/html'],'/install.js':['../web/install.js','text/javascript'],'/inventory.js':['../web/inventory.js','text/javascript'],'/inventory.css':['../web/inventory.css','text/css'],'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/devices.js':['../web/devices.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/devices.css':['../web/devices.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
       if(method!=='GET' || !assets[path])return send(404,{error:'Não encontrado.'});
       const [file,type]=assets[path]; try{const data=await readFile(new URL(file,import.meta.url));res.writeHead(200,{'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')});res.end(data);}catch{return send(404,{error:'Recurso ausente; instale dependências para habilitar mapa.'});}
     }catch(e){
@@ -129,3 +149,4 @@ if(process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]) {
   server.listen(Number(e.PORT??3000),e.HOST??'127.0.0.1',()=>console.log(`Spasso TI: ${e.PUBLIC_ORIGIN}; armazenamento ${e.STORE??'postgres'}`));
   for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(async()=>{await store.close();process.exit(0);}));
 }
+

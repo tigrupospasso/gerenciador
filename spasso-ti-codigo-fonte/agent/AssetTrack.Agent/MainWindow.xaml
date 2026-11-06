@@ -12,10 +12,11 @@
       <TextBox x:Name="PairLink" Padding="9" HorizontalScrollBarVisibility="Auto"/>
       <Button x:Name="PairButton" Click="Pair_Click" Content="Vincular e iniciar" Padding="12,9" Margin="0,12,0,0" HorizontalAlignment="Left"/>
     </StackPanel></Border>
-    <WrapPanel Margin="0,14"><Button x:Name="StartButton" Click="Start_Click" Padding="15,8" Content="Iniciar / tentar novamente"/><Button x:Name="StopButton" Click="Stop_Click" Padding="15,8" Margin="8,0" Content="Parar" IsEnabled="False"/><Button Click="Settings_Click" Padding="15,8" Content="Permissões do Windows"/></WrapPanel>
-    <Button x:Name="InstallButton" Click="InstallService_Click" Content="Instalar serviço automático (administrador)" Padding="12,9" HorizontalAlignment="Left" Margin="0,0,0,10"/><TextBlock x:Name="ServiceState" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="#49616B" Text="Modo portátil. Para enviar status antes do login, execute INSTALAR.cmd e instale o serviço."/><Button Click="ShowPairing_Click" HorizontalAlignment="Left" Padding="8,5" Content="Alterar vínculo com o portal"/>
+    <WrapPanel x:Name="TrackingControls" Margin="0,14"><Button x:Name="StartButton" Click="Start_Click" Padding="15,8" Content="Iniciar / tentar novamente"/><Button x:Name="AuthorizeLocationButton" Click="RequestLocation_Click" Padding="15,8" Margin="8,0" Content="Autorizar localização no Windows" Visibility="Collapsed"/><Button x:Name="StopButton" Click="Stop_Click" Padding="15,8" Margin="8,0" Content="Parar" IsEnabled="False"/><Button Click="Settings_Click" Padding="15,8" Content="Permissões do Windows"/></WrapPanel>
+    <Button x:Name="InstallButton" Click="InstallService_Click" Content="Instalar serviço automático (administrador)" Padding="12,9" HorizontalAlignment="Left" Margin="0,0,0,10"/><TextBlock x:Name="ServiceState" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="#49616B" Text="Modo portátil. Para enviar status antes do login, execute INSTALAR.cmd e instale o serviço."/><Button x:Name="ChangePairingButton" Click="ShowPairing_Click" HorizontalAlignment="Left" Padding="8,5" Content="Alterar vínculo com o portal"/>
     <TextBlock x:Name="State" TextWrapping="Wrap" Margin="0,15" Text="Cole o link de vinculação ou use uma configuração .env existente."/>
     <TextBlock x:Name="Delivery" TextWrapping="Wrap" Foreground="#49616B"/>
   </StackPanel>
   </ScrollViewer>
 </Window>
+

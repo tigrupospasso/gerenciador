@@ -1,3 +1,4 @@
+import {hardware} from './hardware.mjs';
 import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
 export const hash = value => createHash('sha256').update(value).digest('hex');
 export const token = () => randomBytes(32).toString('base64url');
@@ -29,6 +30,7 @@ export function report(b, now = Date.now()) {
     if(!['WiFi','Satellite','Cellular','IPAddress','Obfuscated','Legacy'].includes(source))throw Error('Origem de localização não aceita. Posições manuais ou desconhecidas não são medições atuais.');
     result.location = { latitude,longitude,accuracyMeters,measuredAt:new Date(measured).toISOString(),source };
   } else if (['latitude','longitude','accuracyMeters','measuredAt'].some(k=>b[k]!=null)) throw Error('Status sem localização não aceita coordenadas.');
+  if(b.hardware!=null)result.hardware=hardware(b.hardware,now);
   return result;
 }
 export function publicDevice(d, seconds, now=Date.now()) {

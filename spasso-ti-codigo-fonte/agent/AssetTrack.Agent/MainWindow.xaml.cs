@@ -53,7 +53,7 @@ public partial class MainWindow : Window
             // Called by a foreground button on the UI thread, as required by Windows.
             var access = background ? (preferences.WindowsAllowed ? GeolocationAccessStatus.Allowed : GeolocationAccessStatus.Denied) : await Geolocator.RequestAccessAsync();
             if (!background) {
-                preferences.Initialized = true; preferences.Authorized = true; preferences.Approximate = allowApproximate; preferences.WindowsAllowed = access == GeolocationAccessStatus.Allowed; SavePreferences();
+                preferences.Initialized = true; preferences.Authorized = true; preferences.Approximate = allowApproximate; preferences.WindowsAllowed = access == GeolocationAccessStatus.Allowed; SavePreferences(); if (serviceMode) ApplyManagedInterface();
                 if (serviceMode && preferences.WindowsAllowed && Environment.GetCommandLineArgs().Contains("--configure-session")) { Hide(); ShowInTaskbar = false; tray?.ShowBalloonTip(2500, "Spasso TI", "Instalação concluída. A localização autorizada continua em segundo plano. Abra o ícone junto ao relógio para consultar ou pausar.", System.Windows.Forms.ToolTipIcon.Info); }
             }
             ct.ThrowIfCancellationRequested();
@@ -113,10 +113,11 @@ public partial class MainWindow : Window
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { Delivery.Text = "Sem confirmação do servidor. Verifique internet/HTTPS. Nova tentativa no próximo ciclo; sem fila local."; }
     }
-    private async void Stop_Click(object sender, RoutedEventArgs e) { await PauseTrackingAsync(); }
+    private async void Stop_Click(object sender, RoutedEventArgs e) { if (!serviceMode || ServiceInstaller.IsAdministrator) await PauseTrackingAsync(); }
     private async void Settings_Click(object sender, RoutedEventArgs e)
     {
         try { await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:privacy-location")); }
         catch { State.Text = "Abra Configurações > Privacidade e segurança > Localização."; }
     }
 }
+

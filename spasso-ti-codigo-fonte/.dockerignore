@@ -1,0 +1,13 @@
+.git
+.env
+node_modules
+**/bin
+**/obj
+agent/publish
+agent/installer
+tests
+docs
+data
+*.dump
+*.zip
+ACESSO-INICIAL.txt

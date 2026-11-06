@@ -3,6 +3,7 @@ using System.Text.Json;
 using SpassoTI.Shared;
 using SpassoTI.Service;
 
+if (args.Length == 2 && args[0] == "--inventory-test") { await File.WriteAllTextAsync(args[1], JsonSerializer.Serialize(HardwareReader.Read(), Protocol.Json)); return; }
 if ((args.Length == 2 || args.Length == 3) && args[0] == "--console-test") {
     // Explicit developer test mode: no SCM install, protected machine files or geolocation.
     var configuration = JsonSerializer.Deserialize<MachineConfig>(await File.ReadAllTextAsync(args[1]), Protocol.Json) ?? throw new IOException("Configuração de teste ausente.");

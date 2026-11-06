@@ -1,0 +1,59 @@
+name: Spasso TI checks
+on: {push: {branches: [main]}, pull_request: {}}
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spasso-ti-codigo-fonte
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: spasso_test
+          POSTGRES_USER: spasso_test
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U spasso_test -d spasso_test" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: spasso-ti-codigo-fonte/package-lock.json
+      - run: npm ci
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://spasso_test:disposable-ci-only@localhost:5432/spasso_test
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: spasso-ti-codigo-fonte
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish agent/AssetTrack.Agent -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-payload
+      - run: dotnet publish agent/SpassoTI.Service -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-payload/service
+      - shell: pwsh
+        run: |
+          $payload = Join-Path (Get-Location) 'windows-payload'
+          $bundle = Join-Path (Get-Location) 'windows-payload.zip'
+          dotnet build agent/SpassoTI.Bootstrapper -c Release "-p:PayloadDirectory=$payload" "-p:PayloadZip=$bundle" -o windows-setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpassoTI-Windows-Setup
+          path: spasso-ti-codigo-fonte/windows-setup/SpassoTI.Setup.exe
+          retention-days: 7
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t spasso-ti-ci spasso-ti-codigo-fonte
+      - run: docker run --rm spasso-ti-ci node -e "if(require('fs').statSync('/app/downloads/SpassoTI.Setup.exe').size<1024)process.exit(1)"
+

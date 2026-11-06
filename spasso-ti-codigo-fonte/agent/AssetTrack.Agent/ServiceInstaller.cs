@@ -62,10 +62,12 @@ internal static class ServiceInstaller
             configuration.SaveProtected();
             Sc(existed ? "config" : "create", Protocol.ServiceName, "binPath=", "\"" + ServicePath + "\"", "start=", "auto", "DisplayName=", "Spasso TI - Monitoramento corporativo");
             Sc("description", Protocol.ServiceName, "Envia status do computador ao portal Spasso TI. A localização é fornecida pelo agente visível na sessão autorizada do usuário.");
+            Sc("sdset", Protocol.ServiceName, "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWLORC;;;AU)");
             Sc("failure", Protocol.ServiceName, "reset=", "86400", "actions=", "restart/60000/restart/60000/restart/60000");
             using (var service = new ServiceController(Protocol.ServiceName)) { service.Start(); service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30)); }
             using (var startup = Registry.LocalMachine.CreateSubKey(RunKey)) startup.SetValue("SpassoTI.UserAgent", "\"" + AgentPath + "\" --session-agent", RegistryValueKind.String);
             using (var marker = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\SpassoTI")) marker.SetValue("Installed", 1, RegistryValueKind.DWord);
+            using (var uninstall = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI")) { uninstall.SetValue("DisplayName", "Spasso TI"); uninstall.SetValue("Publisher", "Grupo Spasso"); uninstall.SetValue("DisplayVersion", "0.7.0"); uninstall.SetValue("UninstallString", "\"" + AgentPath + "\" --uninstall-service"); uninstall.SetValue("NoModify", 1); uninstall.SetValue("NoRepair", 1); }
             if (File.Exists(backup)) File.Delete(backup);
         } catch {
             if (existed) {
@@ -80,6 +82,7 @@ internal static class ServiceInstaller
         if (Exists()) { using (var service = new ServiceController(Protocol.ServiceName)) { if (service.Status != ServiceControllerStatus.Stopped) { service.Stop(); service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(20)); } } Sc("delete", Protocol.ServiceName); }
         using (var startup = Registry.LocalMachine.OpenSubKey(RunKey, true)) startup?.DeleteValue("SpassoTI.UserAgent", false);
         using (var marker = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\SpassoTI", true)) marker?.SetValue("Installed", 0, RegistryValueKind.DWord);
+        Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI", false);
         if (File.Exists(MachineConfig.ConfigPath)) File.Delete(MachineConfig.ConfigPath);
         // Known files only. No recursive deletion of Program Files or user data.
         foreach (var file in new[] { ServicePath, AgentPath }) try { if (!string.Equals(file, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) && File.Exists(file)) File.Delete(file); } catch (IOException) { }

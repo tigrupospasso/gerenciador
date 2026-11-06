@@ -18,6 +18,7 @@ public sealed class MonitorEngine
     private DateTimeOffset latestReceived;
     private DateTimeOffset? lastServerContact;
     private string? lastError;
+    private readonly List<SupportRequest> support = [];
     public MonitorEngine(MachineConfig configuration, bool testMode = false, string? testPipeName = null) { configuration.Validate(); config = configuration; this.testMode = testMode; pipeName = testMode && testPipeName != null ? testPipeName : Protocol.PipeName; }
     public async Task RunAsync(CancellationToken ct)
     {
@@ -29,10 +30,15 @@ public sealed class MonitorEngine
                 if (receiver.IsFaulted) await receiver;
                 AgentReport payload;
                 lock (gate) payload = latest != null && DateTimeOffset.UtcNow - latestReceived < TimeSpan.FromSeconds(150) ? latest.Heartbeat() : new AgentReport { Status = "waiting-session" };
+                payload.Hardware = await Task.Run(HardwareReader.Read, ct);
                 try {
                     using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(config.Validate(), "/api/agent/report"));
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.DeviceToken); request.Content = JsonContent.Create(payload, options: Protocol.Json);
                     using var response = await client.SendAsync(request, ct);
+                    if (response.IsSuccessStatusCode) {
+                        var answer = await response.Content.ReadFromJsonAsync<ReportReply>(Protocol.Json, ct);
+                        lock (gate) { support.RemoveAll(r => r.ExpiresAt < DateTimeOffset.UtcNow); foreach (var item in answer?.SupportRequests ?? []) if (item.Kind == "quick-assist" && item.ExpiresAt > DateTimeOffset.UtcNow && !support.Any(r => r.Id == item.Id)) support.Add(item); }
+                    }
                     lock (gate) { if (response.IsSuccessStatusCode) { lastServerContact = DateTimeOffset.UtcNow; lastError = null; } else lastError = "HTTP " + (int)response.StatusCode; }
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception) { lock (gate) lastError = "Sem confirmação HTTPS do portal. Nova tentativa automática."; }
@@ -62,8 +68,8 @@ public sealed class MonitorEngine
                     var report = request.Report ?? throw new IOException("Relatório ausente."); report.Validate();
                     lock (gate) { latest = report; latestReceived = DateTimeOffset.UtcNow; }
                     if (signal.CurrentCount == 0) { try { signal.Release(); } catch (SemaphoreFullException) { } }
-                } else if (request.Command != "status") throw new IOException("Comando local não permitido.");
-                ServiceReply reply; lock (gate) reply = new() { Ok = true, PortalUrl = config.ServerUrl, LastServerContact = lastServerContact, LastError = lastError };
+                } else if (request.Command is not ("status" or "poll-support")) throw new IOException("Comando local não permitido.");
+                ServiceReply reply; lock (gate) { support.RemoveAll(r => r.ExpiresAt < DateTimeOffset.UtcNow); reply = new() { Ok = true, PortalUrl = config.ServerUrl, LastServerContact = lastServerContact, LastError = lastError, SupportRequests = request.Command == "poll-support" ? support.ToList() : [] }; if (request.Command == "poll-support") support.Clear(); }
                 await Protocol.WriteAsync(pipe, reply, timeout.Token);
             } catch (Exception) when (!ct.IsCancellationRequested) {
                 try { await Protocol.WriteAsync(pipe, new ServiceReply { Ok = false, Error = "Mensagem local recusada." }, timeout.Token); } catch (Exception) { }
