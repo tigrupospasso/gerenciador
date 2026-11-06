@@ -3,7 +3,7 @@ O instalador anterior bloqueava a instalação quando encontrava uma credencial 
 
 Agora o administrador seleciona o equipamento no portal e clica em Atualizar agente. O link fica vinculado explicitamente àquele cadastro. Ele permite substituir a credencial antiga mantendo ID, nome, campos, última localização e contador. Não há busca por hostname nem reativação automática de um cadastro por credencial inválida. Somente o administrador gera esse vínculo de recuperação.
 
-Cadastro rápido também permite escolher entre Novo equipamento e um equipamento existente. Se houver credencial antiga inválida e o link for de cadastro novo, a instalação é interrompida com orientação clara; não é criado um duplicado silenciosamente.
+Cadastro rápido também permite escolher entre Novo equipamento e um equipamento existente. Ao escolher Novo equipamento e gerar um link novo, o administrador autoriza criar um novo cadastro mesmo que o PC ainda tenha configuração antiga. Isso permite recadastrar equipamentos excluídos. Para um equipamento que ainda existe, escolha Atualizar agente para preservar seu ID. A credencial antiga permanece inválida e um link usado/expirado não permite recriar o cadastro.
 
 O instalador verifica o link antes de baixar o runtime e mostra a mensagem real do servidor. Após provisionar, salva a credencial pendente com DPAPI da máquina e permissões Administradores/SYSTEM. Assim, uma nova tentativa no mesmo computador pode retomar a instalação com o mesmo arquivo, mesmo que a vinculação já tenha sido consumida. A credencial pendente é validada no servidor antes de ser usada, não contorna revogação e é apagada ao concluir ou desinstalar.
 

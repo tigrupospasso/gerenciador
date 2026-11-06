@@ -48,13 +48,12 @@ export class Enrollments {
         if(!entry||entry.consumed_at||entry.expires_at.getTime()<=now){await client.query('ROLLBACK');return null;}
         let device;
         if(entry.preset.deviceId){const rows=(await client.query('UPDATE devices SET token_hash=$2 WHERE id=$1 RETURNING id,fields',[entry.preset.deviceId,hash(secret)])).rows;if(!rows.length)throw Error('O equipamento selecionado não existe mais.');device={id:rows[0].id,name:rows[0].fields.name,assetTag:rows[0].fields.assetTag};}
-        else{if(body.existingBinding)throw Error('A credencial antiga não é mais válida. No portal, selecione o equipamento e use Atualizar agente.');const fields=enrolledInventory(body,entry.preset);device=await this.manager.createInTransaction(client,fields,hash(secret),{hostname:body.name,registeredAt:timestamp});}
+        else{const fields=enrolledInventory(body,entry.preset);device=await this.manager.createInTransaction(client,fields,hash(secret),{hostname:body.name,registeredAt:timestamp});}
         await client.query('UPDATE agent_enrollments SET consumed_at=$2 WHERE code_hash=$1',[codeHash,timestamp]);
         await client.query('COMMIT');return {device,token:secret};
       }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }
     const entry=this.pending.get(codeHash);if(!entry||entry.used||entry.expiresAt<=timestamp)return null;
-    if(body.existingBinding&&!entry.preset.deviceId)throw Error('A credencial antiga não é mais válida. No portal, selecione o equipamento e use Atualizar agente.');
     const fields=entry.preset.deviceId?null:enrolledInventory(body,entry.preset);entry.used=true;
     try{let device;if(entry.preset.deviceId){const existing=this.store.devices.get(entry.preset.deviceId);if(!existing)throw Error('O equipamento selecionado não existe mais.');await this.store.rotate(existing.id,hash(secret));device={id:existing.id,name:existing.name,assetTag:existing.assetTag};}else device=await this.manager.create(fields,hash(secret),{hostname:body.name,registeredAt:timestamp});return {device,token:secret};}
     catch(error){entry.used=false;throw error;}
