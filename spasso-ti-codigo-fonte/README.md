@@ -1,3 +1,5 @@
+> **Versão 0.11 — UltraVNC na rede interna:** use o [guia de instalação e teste](docs/ULTRAVNC-REDE-LOCAL.md). O portal permanece no Render; não é necessário configurar IP/ID manualmente. As instruções RustDesk anteriores são históricas.
+
 # Spasso TI — versão 0.7
 
 Projeto completo: painel com a logo do Grupo Spasso, inventário, mapa, gestão de usuários, API, PostgreSQL/PostGIS e agente Windows com consentimento.

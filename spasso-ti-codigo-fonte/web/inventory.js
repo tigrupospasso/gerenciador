@@ -1,3 +1,31 @@
+function remoteAccessMessage(state,device){
+ const version=(state.agentVersion||device.hardware?.agentVersion||'').split('.').map(Number);
+ const supported=version[0]>0||version[1]>=11;
+ if(state.online===false)return 'Equipamento offline. A configuração continuará no próximo contato.';
+ if(state.state==='ready')return 'Pronto para conectar sem aceite';
+ if(state.state==='key-missing')return 'A proteção do acesso remoto precisa ser configurada pelo TI.';
+ if(state.diagnostic?.state==='waiting-installer')return 'O instalador está preparando o acesso remoto. A configuração continuará automaticamente.';
+ const reasons={service_conflict:'Já existe uma instalação UltraVNC diferente neste PC. O TI precisa resolver o conflito.',download_failed:'O download do componente remoto não foi concluído. O agente tentará novamente.',service_failed:'O serviço remoto não iniciou. Use Reparar instalação com uma conta administradora do Windows.',firewall_failed:'A regra de rede não foi confirmada. Use Reparar instalação com uma conta administradora.',encryption_failed:'A criptografia não foi confirmada. O acesso remoto permanece bloqueado.',legacy_migration_failed:'A migração do serviço antigo não foi concluída. Use Reparar instalação.',network_unavailable:'Este PC ainda não informou um endereço privado da rede interna.',confirmation_failed:'O agente está aguardando a confirmação do portal.'};
+ if(reasons[state.error||state.diagnostic?.error])return reasons[state.error||state.diagnostic?.error];
+ if(state.diagnostic?.error==='portal-unreachable')return 'O agente está tentando confirmar a configuração com o portal.';
+ if(state.error==='rustdesk_not_installed'||state.diagnostic?.error==='rustdesk-not-installed')return 'O agente aguarda a instalação automática do componente remoto.';
+ if(!supported)return 'Atualize o agente para preparar o acesso';
+ if(state.state==='not-provisioned')return 'Agente atualizado. Concluindo a configuração automática do acesso remoto…';
+ return 'Preparando o acesso remoto automaticamente. Aguardando confirmação do agente…';
+}
+function watchUnattendedAccess(device,dialog,body){
+ const status=node('p','Verificando a configuração automática…','inventory-warning'),detail=node('p','','muted'),feedback=node('p','','muted');status.setAttribute('aria-live','polite');
+ const connect=node('button','Conectar sem aceite'),rotate=node('button','Trocar credencial deste PC','secondary'),repair=node('button','Reparar instalação','secondary');connect.disabled=true;
+ let state=null,busy=false,polling=false,stopped=false,timer;
+ const stop=()=>{stopped=true;clearInterval(timer);};dialog.remoteStatusStop=stop;dialog.addEventListener('close',stop,{once:true});
+ async function check(){if(polling||stopped||!dialog.open)return;polling=true;try{const next=await api('/devices/'+device.id+'/remote-access');if(stopped||!dialog.open)return;state=next;status.textContent=remoteAccessMessage(next,device);connect.disabled=busy||next.state!=='ready'||next.online===false;rotate.disabled=busy||next.state==='not-provisioned';repair.hidden=next.state==='ready';detail.textContent=next.error==='configuration_failed'||next.diagnostic?.error==='configuration-failed'?'O agente tentará novamente. Reparar instalação reaplica a configuração corporativa sem digitar IP, ID ou senha.':next.confirmedAt?'Última confirmação: '+time(next.confirmedAt):'Esta tela acompanha a preparação automaticamente; não é necessário fechá-la e abrir novamente.';}catch(e){if(!stopped)feedback.textContent=e.message;}finally{polling=false;}}
+ connect.onclick=async()=>{busy=true;connect.disabled=true;try{const result=await api('/devices/'+device.id+'/remote-session','POST',{});if(me?.role!=='admin'||stopped||!dialog.open)return;window.location.href=result.uri;feedback.textContent='Abrindo o Spasso TI neste PC. Se o navegador perguntar, permita abrir o aplicativo. A janela remota abrirá quando o equipamento responder na rede interna.';}catch(e){feedback.textContent=e.message;}finally{busy=false;await check();}};
+ rotate.onclick=async()=>{busy=true;connect.disabled=true;rotate.disabled=true;try{await api('/devices/'+device.id+'/remote-access-rotate','POST',{});feedback.textContent='Troca solicitada. Aguarde a confirmação automática do agente.';}catch(e){feedback.textContent=e.message;}finally{busy=false;await check();}};
+ repair.onclick=()=>{stop();dialog.close();openAgentUpdate(device);};
+ body.append(status,detail,connect,rotate,repair,feedback,node('p','Somente administradores autenticados obtêm a conexão pelo portal. A troca de uma credencial já utilizada depende da confirmação do agente.','section-note'));
+ void check();timer=setInterval(()=>void check(),3000);
+}
+
 const addressCache=new Map(),addressPending=new Map();
 async function showMapAddress(device,parent){
  const l=device.location;
@@ -103,33 +131,20 @@ function appendInventoryDetails(d){
 }
 function openRemoteSettings(){
  let dialog=$('#remote-settings');if(!dialog){dialog=document.createElement('dialog');dialog.id='remote-settings';document.body.append(dialog);}dialog.replaceChildren();
- dialog.append(node('p','SPASSO TI · SUPORTE','eyebrow'),node('h2','Servidor RustDesk'));
- const form=document.createElement('form');const fields={};
- const enabled=document.createElement('input');enabled.type='checkbox';enabled.name='enabled';const enabledLabel=node('label','Habilitar RustDesk corporativo');enabledLabel.append(enabled);form.append(enabledLabel);
- for(const [key,label]of [['server','Servidor de ID (IP ou DNS)'],['relay','Servidor relay (IP:21117)'],['key','Chave pública do servidor (id_ed25519.pub)']]){const wrap=node('label',label),input=document.createElement('input');input.name=key;input.maxLength=key==='key'?44:253;wrap.append(input);form.append(wrap);fields[key]=input;}
- const scope=node('label','Disponibilidade'),select=document.createElement('select');for(const [value,label]of [['lan','Somente rede interna'],['internet','Internet (requer rede configurada)']]){const option=node('option',label);option.value=value;select.append(option);}scope.append(select);form.append(scope);
- const unattended=document.createElement('input');unattended.type='checkbox';unattended.name='unattended';const unattendedLabel=node('label','Acesso não supervisionado para administradores do portal');unattendedLabel.append(unattended);form.append(unattendedLabel,node('p','Cada PC recebe uma senha individual. Administradores podem abrir sem aceite do funcionário; o aplicativo RustDesk pode guardar a credencial após o uso. Ao remover um administrador, a troca das credenciais é solicitada aos agentes.','section-note'));
- const feedback=node('p','','muted'),save=node('button','Salvar configuração');save.type='submit';const close=node('button','Fechar','secondary');close.type='button';close.onclick=()=>dialog.close();form.append(node('p','A chave pública não é uma senha. A chave privada do servidor nunca deve ser colocada no portal. Os clientes novos ou atualizados recebem a configuração durante a instalação.','section-note'),save,close,feedback);dialog.append(form);dialog.showModal();save.disabled=true;enabled.disabled=true;unattended.disabled=true;select.disabled=true;for(const input of Object.values(fields))input.disabled=true;
- api('/settings/remote').then(v=>{enabled.checked=v.enabled;unattended.checked=!!v.unattended;for(const key of Object.keys(fields))fields[key].value=v[key]??'';select.value=v.scope??'lan';save.disabled=false;enabled.disabled=false;unattended.disabled=false;select.disabled=false;for(const input of Object.values(fields))input.disabled=false;}).catch(e=>feedback.textContent=e.message);
- form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await api('/settings/remote','POST',{enabled:enabled.checked,unattended:unattended.checked,scope:select.value,...Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value]))});feedback.textContent='Configuração salva. Atualize o agente dos PCs para preparar o RustDesk.';}catch(e){feedback.textContent=e.message;}finally{save.disabled=false;}};
+ dialog.append(node('p','SPASSO TI · SUPORTE','eyebrow'),node('h2','Acesso remoto na rede interna'));
+ const form=document.createElement('form'),enabled=document.createElement('input');enabled.type='checkbox';const label=node('label','Habilitar acesso remoto para administradores');label.append(enabled);form.append(label);
+ form.append(node('p','UltraVNC é preparado automaticamente pelo instalador Spasso TI. Os computadores precisam estar na mesma rede interna ou em redes com comunicação permitida. Não precisa informar IP, ID nem senha.','section-note'),node('p','Atualize o Spasso TI uma vez neste PC da TI e em cada equipamento. O serviço usa conexão criptografada e credencial individual. A tela do funcionário permanece visível.','section-note'));
+ const feedback=node('p','','muted'),save=node('button','Salvar configuração'),close=node('button','Fechar','secondary');close.type='button';close.onclick=()=>dialog.close();form.append(save,close,feedback);dialog.append(form);dialog.showModal();save.disabled=true;
+ api('/settings/remote').then(v=>{enabled.checked=v.enabled&&v.provider==='ultravnc';save.disabled=false;}).catch(e=>feedback.textContent=e.message);
+ form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await api('/settings/remote','POST',{enabled:enabled.checked,provider:'ultravnc',unattended:true,scope:'lan'});feedback.textContent='Configuração salva. Execute o instalador atualizado nos PCs para concluir a migração.';}catch(e){feedback.textContent=e.message;}finally{save.disabled=false;}};
 }
 async function openRemoteDialog(device){
- let dialog=$('#remote-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='remote-dialog';document.body.append(dialog);}dialog.replaceChildren();dialog.append(node('p','SUPORTE REMOTO · RUSTDESK','eyebrow'),node('h2',device.name));
+ let dialog=$('#remote-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='remote-dialog';document.body.append(dialog);}dialog.remoteStatusStop?.();dialog.replaceChildren();dialog.append(node('p','SUPORTE REMOTO · SPASSO TI','eyebrow'),node('h2',device.name));
  const body=node('div'),close=node('button','Fechar','secondary');close.onclick=()=>dialog.close();dialog.append(body,close);body.append(node('p','Consultando configuração…','muted'));dialog.showModal();
  try{const config=await api('/settings/remote');if(!dialog.open)return;body.replaceChildren();
-  if(!config.enabled){body.append(node('p','Configure o servidor RustDesk para ativar o suporte remoto corporativo.'));const setup=node('button','Configurar RustDesk');setup.onclick=()=>{dialog.close();openRemoteSettings();};body.append(setup);return;}
-  infoGrid('Conexão corporativa',[['Servidor',config.server],['Rede',config.scope==='lan'?'Rede interna (cabo ou Wi-Fi)':'Internet configurada'],['ID RustDesk deste PC',device.hardware?.rustdeskId||'Aguardando o agente atualizado']],body);
-  if(config.unattended){
-   const state=await api('/devices/'+device.id+'/remote-access');
-   const labels={'ready':'Pronto para conectar sem aceite','pending':'Aguardando o agente aplicar a credencial','not-provisioned':'Atualize o agente para preparar o acesso','key-missing':'Configure REMOTE_ACCESS_KEY no Render'};body.append(node('p',labels[state.state]||'Acesso em preparação','inventory-warning'));
-   if(state.error)body.append(node('p',state.error==='rustdesk_not_installed'?'RustDesk não instalado neste PC. Execute o instalador atualizado.':'O agente não confirmou a configuração. Verifique o RustDesk no PC atendido.','muted'));
-   const feedback=node('p','','muted'),connect=node('button','Conectar sem aceite');connect.disabled=state.state!=='ready';connect.onclick=async()=>{connect.disabled=true;try{const result=await api('/devices/'+device.id+'/remote-session','POST',{});if(me?.role!=='admin'||!dialog.open)return;window.location.href=result.uri;feedback.textContent='Solicitação enviada ao aplicativo RustDesk. A abertura do aplicativo não confirma que a sessão foi conectada.';}catch(e){feedback.textContent=e.message;}finally{connect.disabled=false;}};
-   const rotate=node('button','Trocar credencial deste PC','secondary');rotate.onclick=async()=>{rotate.disabled=true;try{await api('/devices/'+device.id+'/remote-access-rotate','POST',{});connect.disabled=true;feedback.textContent='Troca solicitada. A credencial anterior deixa de funcionar quando o agente aplicar a nova. Aguarde o próximo contato.';}catch(e){feedback.textContent=e.message;rotate.disabled=false;}};body.append(connect,rotate,feedback,node('p','Disponível somente para administradores autenticados no portal. Credenciais já guardadas no RustDesk dependem da troca no PC para serem revogadas.','section-note'));return;
-  }
-  body.append(node('p','O RustDesk deve estar instalado e configurado no seu PC e no computador atendido. O funcionário deve aceitar o compartilhamento e o controle. Não é necessária conta Microsoft.','section-note'));
-  if(config.scope==='lan')body.append(node('p','Os dois computadores precisam alcançar o servidor na rede interna. Wi-Fi de convidados ou isolamento de rede pode impedir a conexão.','inventory-warning'));
-  const id=device.hardware?.rustdeskId;if(/^[0-9]{6,16}$/.test(id??'')){const link=actionLink('Abrir conexão no RustDesk','rustdesk://connection/new/'+id,'');body.append(link);const copy=node('button','Copiar ID','secondary');copy.onclick=()=>navigator.clipboard.writeText(id).then(()=>copy.textContent='ID copiado').catch(()=>feedback.textContent='ID: '+id);body.append(copy);}
-  else body.append(node('p','Clique em Atualizar agente neste equipamento e execute o instalador. Ele prepara o RustDesk e envia o ID automaticamente.','muted'));
-  const feedback=node('p','','muted');const request=node('button','Solicitar abertura no PC','secondary');request.onclick=async()=>{request.disabled=true;try{await api('/devices/'+device.id+'/support','POST',{});feedback.textContent='Solicitação enviada. O usuário receberá um convite para abrir o RustDesk no próximo contato do agente.';}catch(e){feedback.textContent=e.message;request.disabled=false;}};body.append(request,feedback);
+  if(!config.enabled||config.provider!=='ultravnc'){body.append(node('p','Ative o acesso remoto na rede interna para iniciar a migração para UltraVNC.'));const setup=node('button','Configurar acesso remoto');setup.onclick=()=>{dialog.close();openRemoteSettings();};body.append(setup);return;}
+  infoGrid('Conexão corporativa',[['Rede','Rede interna (cabo ou Wi-Fi)'],['Autenticação','Individual por equipamento · administradores do portal'],['Criptografia','SecureVNC']],body);
+  body.append(node('p','Instale a versão atual do Spasso TI também neste PC da TI. O botão abrirá o aplicativo corporativo e encontrará o endereço do equipamento automaticamente.','section-note'));
+  watchUnattendedAccess(device,dialog,body);
  }catch(e){body.replaceChildren(node('p',e.message,'muted'));}
 }

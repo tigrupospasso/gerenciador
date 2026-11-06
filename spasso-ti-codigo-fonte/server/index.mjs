@@ -15,7 +15,7 @@ export async function createApp(config, store) {
   if(!/^https?:\/\//.test(config.origin)) throw Error('PUBLIC_ORIGIN inválida.');
   if(config.production && !config.origin.startsWith('https://')) throw Error('Produção exige HTTPS.');
   const addresses=config.addressLookup??new AddressLookup({endpoint:config.geocoderUrl,enabled:config.geocoderEnabled??true,origin:config.origin});
-  const sessions=new Map(), buckets=new Map();
+  const sessions=new Map(), buckets=new Map(), remoteTickets=new Map();
   await store.init();
   const users=store.users??(store.pool?new PgUsers(store.pool):new MemoryUsers());store.users=users;
   await users.init();await users.bootstrap(config.email,config.password);
@@ -39,7 +39,7 @@ export async function createApp(config, store) {
       if(path==='/healthz' && method==='GET')return send(200,{status:'ok'});
       if(path.startsWith('/api/')) {
         if(!limit('all:'+req.socket.remoteAddress,600))return send(429,{error:'Limite de requisições.'});
-        if(method!=='GET' && !['/api/agent/report','/api/agent/enroll','/api/agent/reinstall','/api/install/check','/api/agent/remote-access/provision','/api/agent/remote-access/confirm','/api/agent/remote-access/error'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
+        if(method!=='GET' && !['/api/remote/redeem','/api/agent/report','/api/agent/enroll','/api/agent/reinstall','/api/install/check','/api/agent/remote-access/provision','/api/agent/remote-access/confirm','/api/agent/remote-access/error'].includes(path) && req.headers.origin!==config.origin)return send(403,{error:'Origem inválida.'});
         if(path==='/api/install/check' && method==='POST'){const b=await body();return await enrollments.inspect(b.code)?send(200,{valid:true}):send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link no portal.'});}
         if(path==='/api/agent/connection' && method==='GET'){const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});const device=await store.connection(hash(auth.slice(7)));return device?send(200,{device}):send(401,{code:'device_token_invalid',error:'Credencial revogada ou equipamento removido.'});}
         if(path==='/api/install/download' && method==='POST'){
@@ -48,17 +48,28 @@ export async function createApp(config, store) {
           let binary;try{binary=await readFile(new URL('../downloads/SpassoTI.Setup.exe',import.meta.url));}catch{return send(503,{error:'O instalador desta versão ainda não foi publicado pelo administrador.'});}
           res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="SpassoTI-'+b.code+'.exe"'});res.end(binary);return;
         }
+        if(path==='/api/remote/redeem'&&method==='POST'){
+          if(!limit('remote-redeem:'+req.socket.remoteAddress,15))return send(429,{error:'Aguarde um minuto.'});
+          const b=await body();if(!/^[A-Za-z0-9_-]{43}$/.test(b.ticket??''))return send(401,{error:'Código inválido.'});
+          const key=hash(b.ticket),t=remoteTickets.get(key);remoteTickets.delete(key);
+          if(!t||t.expires<Date.now()||!sessions.has(t.sessionKey)||sessions.get(t.sessionKey).expires<Date.now())return send(401,{error:'Código expirado ou já utilizado. Clique novamente em Conectar no portal.'});
+          const u=await users.byId(t.userId);if(!u?.active||u.role!=='admin'||u.version!==t.version)return send(403,{error:'Acesso administrativo alterado.'});
+          const d=(await store.list()).find(d=>d.id===t.deviceId),p=await remote.get();if(!d||!publicDevice(d,config.onlineSeconds).online||!p.enabled||!p.unattended||p.provider!=='ultravnc')return send(409,{error:'Equipamento indisponível.'});
+          const value=await remoteAccess.session(d.id,u.id,p,d);if(!value||value.revision!==t.revision)return send(409,{error:'A credencial foi alterada. Clique novamente em Conectar.'});
+          console.info('audit: ultravnc ticket redeemed',u.id,d.id);return send(200,{...value,name:d.name});
+        }
         if(path==='/api/agent/remote-config' && method==='GET'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth)||!await store.connection(hash(auth.slice(7))))return send(401,{error:'Credencial inválida.'});
           return send(200,{...await remote.get(),client:rustdeskClient});
         }
         if(['/api/agent/remote-access/provision','/api/agent/remote-access/confirm','/api/agent/remote-access/error'].includes(path)&&method==='POST'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});const d=await store.connection(hash(auth.slice(7)));if(!d)return send(401,{error:'Credencial revogada.'});
-          const policy=await remote.get();if(!policy.enabled||!policy.unattended)return send(200,{enabled:false});if(!remoteAccess.available)return send(503,{error:'Chave de proteção do acesso remoto não configurada.'});
+          const policy=await remote.get();if(!policy.enabled||!policy.unattended)return send(200,{enabled:false,provider:policy.provider??'rustdesk'});if(!remoteAccess.available)return send(503,{error:'Chave de proteção do acesso remoto não configurada.'});
+          if(policy.provider==='ultravnc'&&req.headers['x-spasso-remote-provider']!=='ultravnc')return send(200,{enabled:false});
           if(path.endsWith('/provision'))return send(200,await remoteAccess.provision(d.id,policy));
-          const ok=path.endsWith('/confirm')?await remoteAccess.confirm(d.id,await body()):await remoteAccess.failure(d.id,await body());return ok?send(200,{ok:true}):send(409,{error:'Configuração de acesso substituída. Tente novamente.'});
+          const b=await body();if(path.endsWith('/confirm')&&(b.provider==='ultravnc')!==(policy.provider==='ultravnc'))return send(409,{error:'Provedor remoto alterado.'});const ok=path.endsWith('/confirm')?await remoteAccess.confirm(d.id,b):await remoteAccess.failure(d.id,b);return ok?send(200,{ok:true}):send(409,{error:'Configuração de acesso substituída. Tente novamente.'});
         }
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.10.1',rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.11.0',ultravnc:true,rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
         if(path==='/api/agent/reinstall' && method==='POST'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link.'});const d=await enrollments.reinstall(b.code,hash(auth.slice(7)));if(!d)return send(409,{code:'existing_binding_invalid',error:'A credencial antiga não é mais aceita. Use Atualizar agente no equipamento do portal.'});
@@ -115,14 +126,19 @@ export async function createApp(config, store) {
         const accessMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/(remote-access|remote-session|remote-access-rotate)$/);
         if(accessMatch){
           const d=(await store.list()).find(d=>d.id===accessMatch[1]);if(!d)return send(404,{error:'Equipamento não encontrado.'});
-          if(accessMatch[2]==='remote-access'&&method==='GET')return send(200,await remoteAccess.status(d.id));
+          if(accessMatch[2]==='remote-access'&&method==='GET')return send(200,{...await remoteAccess.status(d.id,await remote.get()),agentVersion:d.hardware?.agentVersion??'',online:publicDevice(d,config.onlineSeconds).online,diagnostic:{state:d.hardware?.remoteAccessState??'',error:d.hardware?.remoteAccessError??''}});
           if(method!=='POST')return send(405,{error:'Método inválido.'});
           const policy=await remote.get();if(!policy.enabled||!policy.unattended)return send(409,{error:'Acesso não supervisionado desativado.'});if(!remoteAccess.available)return send(503,{error:'Chave de proteção não configurada.'});
           if(accessMatch[2]==='remote-access-rotate'){await remoteAccess.rotate(d.id);console.info('audit: remote credential rotation queued',currentUser.id,d.id);return send(200,{state:'pending'});}
           if(accessMatch[2]!=='remote-session')return send(405,{error:'Método inválido.'});
           if(!limit('remote-session:'+currentUser.id,15))return send(429,{error:'Aguarde antes de abrir outra conexão.'});
           if(!publicDevice(d,config.onlineSeconds).online)return send(409,{error:'Equipamento offline. Aguarde o próximo contato.'});
-          const value=await remoteAccess.session(d.id,currentUser.id,policy,d);if(!value)return send(409,{error:'O agente ainda não confirmou o acesso não supervisionado. Atualize o agente e aguarde o próximo contato.'});const still=await users.byId(currentUser.id);if(!still?.active||still.role!=='admin'||still.version!==session.version)return send(403,{error:'Acesso administrativo alterado. Faça login novamente.'});console.info('audit: unattended credential issued',currentUser.id,d.id);return send(200,value);
+          const value=await remoteAccess.session(d.id,currentUser.id,policy,d);if(!value)return send(409,{error:'O agente ainda não confirmou o acesso não supervisionado. Atualize o agente e aguarde o próximo contato.'});const still=await users.byId(currentUser.id);if(!still?.active||still.role!=='admin'||still.version!==session.version)return send(403,{error:'Acesso administrativo alterado. Faça login novamente.'});if(value.provider==='ultravnc'){
+            for(const [k,t]of remoteTickets)if(t.expires<Date.now())remoteTickets.delete(k);
+            if(remoteTickets.size>=1000)return send(429,{error:'Muitas conexões pendentes.'});
+            const ticket=token();remoteTickets.set(hash(ticket),{deviceId:d.id,userId:currentUser.id,version:session.version,sessionKey:hash(cookie),revision:value.revision,expires:Date.now()+45000});
+            console.info('audit: ultravnc ticket issued',currentUser.id,d.id);return send(200,{uri:'spassoti://connect/'+ticket});
+          }console.info('audit: unattended credential issued',currentUser.id,d.id);return send(200,value);
         }
         const supportMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/support$/);
         if(supportMatch && method==='POST'){

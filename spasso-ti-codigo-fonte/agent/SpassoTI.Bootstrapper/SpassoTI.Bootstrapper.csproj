@@ -6,7 +6,7 @@
     <ApplicationIcon>../Assets/spasso-ti.ico</ApplicationIcon><Company>Grupo Spasso</Company><Product>Spasso TI</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>0.10.1</Version>
+    <Version>0.11.0</Version>
     <PayloadDirectory Condition="'$(PayloadDirectory)' == ''">$(MSBuildProjectDirectory)/../../../installer-payload</PayloadDirectory>
     <PayloadZip Condition="'$(PayloadZip)' == ''">$(IntermediateOutputPath)payload.zip</PayloadZip>
     <NoWarn>$(NoWarn);MSB3277</NoWarn>

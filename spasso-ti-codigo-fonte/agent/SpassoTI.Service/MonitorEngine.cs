@@ -24,13 +24,14 @@ public sealed class MonitorEngine
     {
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
         using var receiving = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var receiver = ReceiveAsync(receiving.Token);
+        var receiver = ReceiveAsync(receiving.Token);Task? remoteTask=null;
         try {
             while (!ct.IsCancellationRequested) {
                 if (receiver.IsFaulted) await receiver;
                 AgentReport payload;
                 lock (gate) payload = latest != null && DateTimeOffset.UtcNow - latestReceived < TimeSpan.FromSeconds(150) ? latest.Heartbeat() : new AgentReport { Status = "waiting-session" };
                 payload.Hardware = await Task.Run(HardwareReader.Read, ct);
+                payload.Hardware.RemoteAccessState=RemoteAccessSync.LastState;payload.Hardware.RemoteAccessError=RemoteAccessSync.LastError;
                 try {
                     using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(config.Validate(), "/api/agent/report"));
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.DeviceToken); request.Content = JsonContent.Create(payload, options: Protocol.Json);
@@ -42,11 +43,11 @@ public sealed class MonitorEngine
                     lock (gate) { if (response.IsSuccessStatusCode) { lastServerContact = DateTimeOffset.UtcNow; lastError = null; } else lastError = "HTTP " + (int)response.StatusCode; }
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception) { lock (gate) lastError = "Sem confirmação HTTPS do portal. Nova tentativa automática."; }
-                if(!testMode){try{await RemoteAccessSync.ApplyAsync(client,config,ct);}catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}catch{ /* Remote provisioning retries without logging credentials or interrupting inventory. */ }}
+                if(!testMode&&(remoteTask==null||remoteTask.IsCompleted))remoteTask=Task.Run(async()=>{try{await RemoteAccessSync.ApplyAsync(client,config,ct);}catch{}},ct);
                 await signal.WaitAsync(TimeSpan.FromSeconds(config.IntervalSeconds), ct);
             }
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        finally { receiving.Cancel(); try { await receiver; } catch (OperationCanceledException) { } }
+        finally { if(remoteTask!=null)try{await remoteTask;}catch{}receiving.Cancel(); try { await receiver; } catch (OperationCanceledException) { } }
     }
     private NamedPipeServerStream NewPipe()
     {

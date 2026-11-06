@@ -8,6 +8,8 @@ namespace SpassoTI.Shared;
 public sealed class HardwareInfo
 {
     public DateTimeOffset CollectedAt { get; set; } = DateTimeOffset.UtcNow;
+    public string RemoteAccessState { get; set; } = "";
+    public string RemoteAccessError { get; set; } = "";
     public string RustdeskId { get; set; } = "";
     public string Hostname { get; set; } = Environment.MachineName;
     public string Manufacturer { get; set; } = "";
@@ -22,7 +24,7 @@ public sealed class HardwareInfo
     public string OsVersion { get; set; } = "";
     public string OsBuild { get; set; } = "";
     public string Cpu { get; set; } = "";
-    public string AgentVersion { get; set; } = "0.10.1";
+    public string AgentVersion { get; set; } = "0.11.0";
     public long? RamBytes { get; set; }
     public List<DiskInfo> Disks { get; set; } = [];
     public List<AdapterInfo> Network { get; set; } = [];

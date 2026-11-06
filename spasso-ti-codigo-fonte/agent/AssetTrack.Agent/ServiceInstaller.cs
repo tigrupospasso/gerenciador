@@ -60,14 +60,16 @@ internal static class ServiceInstaller
             if (!sameAgent) File.Copy(sourceAgent, AgentPath, true);
             if (!string.Equals(sourceService, ServicePath, StringComparison.OrdinalIgnoreCase)) File.Copy(sourceService, ServicePath, true);
             configuration.SaveProtected();
+            var firewallMarker=Path.Combine(MachineConfig.DataFolder,"ultravnc-firewall-v1");if(File.Exists(firewallMarker))File.Delete(firewallMarker);
             Sc(existed ? "config" : "create", Protocol.ServiceName, "binPath=", "\"" + ServicePath + "\"", "start=", "auto", "DisplayName=", "Spasso TI - Monitoramento corporativo");
             Sc("description", Protocol.ServiceName, "Envia status do computador ao portal Spasso TI. A localização é fornecida pelo agente visível na sessão autorizada do usuário.");
             Sc("sdset", Protocol.ServiceName, "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWLORC;;;AU)");
             Sc("failure", Protocol.ServiceName, "reset=", "86400", "actions=", "restart/60000/restart/60000/restart/60000");
             using (var service = new ServiceController(Protocol.ServiceName)) { service.Start(); service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30)); }
             using (var startup = Registry.LocalMachine.CreateSubKey(RunKey)) startup.SetValue("SpassoTI.UserAgent", "\"" + AgentPath + "\" --session-agent", RegistryValueKind.String);
-            using (var marker = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\SpassoTI")) marker.SetValue("Installed", 1, RegistryValueKind.DWord);
-            using (var uninstall = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI")) { uninstall.SetValue("DisplayName", "Spasso TI"); uninstall.SetValue("Publisher", "Grupo Spasso"); uninstall.SetValue("DisplayVersion", "0.10.1"); uninstall.SetValue("UninstallString", "\"" + AgentPath + "\" --uninstall-service"); uninstall.SetValue("NoModify", 1); uninstall.SetValue("NoRepair", 1); }
+            using (var marker = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\SpassoTI")){marker.SetValue("Installed",1,RegistryValueKind.DWord);marker.SetValue("PortalUrl",configuration.ServerUrl);}
+            using(var protocol=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Classes\spassoti")){protocol.SetValue("","URL:Spasso TI");protocol.SetValue("URL Protocol","");using var command=protocol.CreateSubKey(@"shell\open\command");command.SetValue("","\""+AgentPath+"\" --connect-ticket \"%1\"");}
+            using (var uninstall = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI")) { uninstall.SetValue("DisplayName", "Spasso TI"); uninstall.SetValue("Publisher", "Grupo Spasso"); uninstall.SetValue("DisplayVersion", "0.11.0"); uninstall.SetValue("UninstallString", "\"" + AgentPath + "\" --uninstall-service"); uninstall.SetValue("NoModify", 1); uninstall.SetValue("NoRepair", 1); }
             if (File.Exists(backup)) File.Delete(backup);
         } catch {
             if (existed) {
@@ -83,6 +85,8 @@ internal static class ServiceInstaller
         using (var startup = Registry.LocalMachine.OpenSubKey(RunKey, true)) startup?.DeleteValue("SpassoTI.UserAgent", false);
         using (var marker = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\SpassoTI", true)) marker?.SetValue("Installed", 0, RegistryValueKind.DWord);
         Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI", false);
+        Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Classes\spassoti",false);
+        try{UltraVnc.ValidateService();using var remote=new ServiceController("uvnc_service");if(remote.Status!=ServiceControllerStatus.Stopped){remote.Stop();remote.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(20));}Sc("delete","uvnc_service");}catch(InvalidOperationException){}
         if (File.Exists(MachineConfig.ConfigPath)) File.Delete(MachineConfig.ConfigPath);
         var pending = Path.Combine(MachineConfig.DataFolder, "setup-pending.bin"); if (File.Exists(pending)) File.Delete(pending);
         // Known files only. No recursive deletion of Program Files or user data.
