@@ -7,11 +7,17 @@ function conflict(field){return Object.assign(Error('Cadastro duplicado.'),{code
 export function deviceType(value){if(value==null)return 'NT';if(!['NT','DT'].includes(value))throw Error('Escolha Notebook (NT) ou Desktop (DT).');return value;}
 function validSettings(value){const result={};for(const key of ['NT','DT']){if(!Number.isSafeInteger(value?.[key])||value[key]<1||value[key]>999999)throw Error('Os próximos números devem ser inteiros entre 1 e 999999.');result[key]=value[key];}return result;}
 function nextFree(type,settings,records){const used=new Set(records.map(d=>d.fields.name.toLowerCase()));let n=settings[type];while(n<=999999&&used.has(format(type,n)))n++;if(n>999999)throw Error('Numeração esgotada. Ajuste o próximo número.');return n;}
-function fields(body,name,type,previous={},hostname=''){
+function fields(body,name,type,previous={},hostname='',manual=true){
   const base=inventory({name,assetTag:body.assetTag?.trim()||name,manufacturer:body.manufacturer??'',model:body.model??'',serial:body.serial??'',owner:body.owner??''});
   const notes=body.notes??previous.notes??'';if(typeof notes!=='string'||notes.length>2000)throw Error('Observações: máximo de 2000 caracteres.');
   if(typeof hostname!=='string'||hostname.length>160)throw Error('Nome Windows inválido.');
-  return {...previous,...base,deviceType:type,hostname,notes};
+  const value={...previous,...base,deviceType:type,hostname,notes};
+  const marked=new Set(previous.manualFields??[]);
+  for(const key of ['manufacturer','model','serial','notes']){
+    if(!value[key]?.trim())marked.delete(key);
+    else if(manual&&value[key]!==previous[key])marked.add(key);
+  }
+  value.manualFields=[...marked];return value;
 }
 function unique(records,value,id){
   if(records.some(r=>r.id!==id&&r.fields.name.toLowerCase()===value.name.toLowerCase()))throw conflict('name');
@@ -24,7 +30,7 @@ export class DeviceManager {
     if(this.store.pool){const c=await this.store.pool.connect();try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(19350702)');const result=await fn(c);await c.query('COMMIT');return result;}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}}
     const previous=this.queue;let done;this.queue=new Promise(r=>done=r);await previous;try{return await fn(null);}finally{done();}
   }
-  async records(c){return c?(await c.query('SELECT id,fields FROM devices')).rows:[...this.store.devices.values()].map(d=>({id:d.id,fields:{name:d.name,assetTag:d.assetTag,manufacturer:d.manufacturer,model:d.model,serial:d.serial,owner:d.owner,deviceType:d.deviceType,hostname:d.hostname,notes:d.notes}}));}
+  async records(c){return c?(await c.query('SELECT id,fields FROM devices')).rows:[...this.store.devices.values()].map(d=>({id:d.id,fields:{name:d.name,assetTag:d.assetTag,manufacturer:d.manufacturer,model:d.model,serial:d.serial,owner:d.owner,deviceType:d.deviceType,hostname:d.hostname,notes:d.notes,manualFields:d.manualFields}}));}
   async readSettings(c){return c?(await c.query("SELECT value FROM app_settings WHERE key='device_numbering'")).rows[0].value:{...this.settings};}
   async saveSettings(c,value){if(c)await c.query("UPDATE app_settings SET value=$1 WHERE key='device_numbering'",[value]);else this.settings={...value};}
   async getSettings(){return this.lock(async c=>{const value=await this.readSettings(c),records=await this.records(c);return {...value,previewNT:format('NT',nextFree('NT',value,records)),previewDT:format('DT',nextFree('DT',value,records))};});}
@@ -36,7 +42,7 @@ export class DeviceManager {
     if(body.name!=null&&typeof body.name!=='string')throw Error('Nome inválido.');
     const automatic=!body.name?.trim();const number=automatic?nextFree(type,settings,records):null;
     const name=automatic?format(type,number):normalized(body.name.trim());
-    const value=fields(body,name,type,{},context.hostname??'');unique(records,value);
+    const value=fields(body,name,type,{},context.hostname??'',!context.registeredAt);unique(records,value);
     let d;
     if(c){const id=randomUUID();await c.query('INSERT INTO devices(id,fields,token_hash,status,received_at) VALUES($1,$2,$3,$4,$5)',[id,value,tokenHash,context.registeredAt?'registered':'never',context.registeredAt??null]);d={id,...value};}
     else {d=await this.store.create(value,tokenHash);if(context.registeredAt){d.status='registered';d.receivedAt=context.registeredAt;}}
