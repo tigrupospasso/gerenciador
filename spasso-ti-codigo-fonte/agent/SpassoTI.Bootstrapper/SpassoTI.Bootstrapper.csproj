@@ -5,7 +5,7 @@
     <AssemblyName>SpassoTI.Setup</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
     <PayloadDirectory Condition="'$(PayloadDirectory)' == ''">$(MSBuildProjectDirectory)/../../../installer-payload</PayloadDirectory>
     <PayloadZip Condition="'$(PayloadZip)' == ''">$(IntermediateOutputPath)payload.zip</PayloadZip>
     <NoWarn>$(NoWarn);MSB3277</NoWarn>

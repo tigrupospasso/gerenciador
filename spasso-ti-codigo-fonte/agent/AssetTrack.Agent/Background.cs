@@ -17,15 +17,17 @@ public partial class MainWindow
     private readonly string preferencesPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpassoTI", "session.json");
     private Forms.NotifyIcon? tray;
     private bool serviceMode, exitRequested, startPending, trackingRequested;
+    private bool MaintenanceMode => ServiceInstaller.IsAdministrator && Environment.GetCommandLineArgs().Contains("--setup");
     private string? servicePortal;
     private void SavePreferences() { Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath)!); File.WriteAllText(preferencesPath, JsonSerializer.Serialize(preferences)); }
     private void InitializeBackground()
     {
         try { if (File.Exists(preferencesPath)) preferences = JsonSerializer.Deserialize<SessionPreferences>(File.ReadAllText(preferencesPath)) ?? new(); } catch (Exception) { preferences = new(); }
         Consent.IsChecked = preferences.Authorized; Approximate.IsChecked = preferences.Approximate;
+        if (ServiceInstaller.Installed && !MaintenanceMode) ApplyManagedInterface();
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Abrir Spasso TI", null, (_, _) => Dispatcher.Invoke(OpenAgentWindow));
-        if (ServiceInstaller.IsAdministrator) {
+        if (MaintenanceMode) {
         menu.Items.Add("Pausar localização", null, (_, _) => Dispatcher.Invoke(async () => await PauseTrackingAsync()));
         menu.Items.Add("Retomar localização", null, (_, _) => Dispatcher.Invoke(async () => { OpenAgentWindow(); await StartTrackingAsync(false); }));
         menu.Items.Add("Sair do agente de localização", null, (_, _) => Dispatcher.Invoke(() => { exitRequested = true; System.Windows.Application.Current.Shutdown(); }));
@@ -40,7 +42,7 @@ public partial class MainWindow
     private void OpenAgentWindow() { ShowInTaskbar = true; Show(); WindowState = System.Windows.WindowState.Normal; Activate(); }
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!exitRequested && serviceMode) {
+        if (!exitRequested && (serviceMode || ServiceInstaller.Installed)) {
             e.Cancel = true; preferences.Initialized = true; SavePreferences(); Hide(); ShowInTaskbar = false;
             tray?.ShowBalloonTip(2500, "Spasso TI", "O agente continua na área de notificação. A janela foi minimizada. O monitoramento corporativo continua ativo. Procure o TI para manutenção.", Forms.ToolTipIcon.Info);
         }
@@ -111,3 +113,4 @@ public partial class MainWindow
         StartButton.IsEnabled = true; if (tray != null) tray.Text = "Spasso TI - localização pausada";
     }
 }
+

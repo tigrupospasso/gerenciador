@@ -113,11 +113,12 @@ public partial class MainWindow : Window
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { Delivery.Text = "Sem confirmação do servidor. Verifique internet/HTTPS. Nova tentativa no próximo ciclo; sem fila local."; }
     }
-    private async void Stop_Click(object sender, RoutedEventArgs e) { if (!serviceMode || ServiceInstaller.IsAdministrator) await PauseTrackingAsync(); }
+    private async void Stop_Click(object sender, RoutedEventArgs e) { if (!serviceMode || MaintenanceMode) await PauseTrackingAsync(); }
     private async void Settings_Click(object sender, RoutedEventArgs e)
     {
         try { await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:privacy-location")); }
         catch { State.Text = "Abra Configurações > Privacidade e segurança > Localização."; }
     }
 }
+
 
