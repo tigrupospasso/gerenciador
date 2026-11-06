@@ -3,6 +3,12 @@ using System.Text.Json;
 using SpassoTI.Shared;
 using SpassoTI.Service;
 
+if(args.Length==1&&args[0]=="--complete-remote-setup"){
+    try{var config=MachineConfig.LoadProtected();using var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(30)};using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        for(var i=0;i<240;i++){if(await RemoteAccessSync.ApplyAsync(client,config,timeout.Token)){Console.WriteLine("Remote setup confirmed.");return;}await Task.Delay(1500,timeout.Token);}
+        Console.WriteLine("Remote setup pending: "+RemoteAccessSync.LastError);Environment.ExitCode=2;return;
+    }catch{Console.WriteLine("Remote setup pending; background retries remain enabled.");Environment.ExitCode=2;return;}
+}
 if (args.Length == 1 && args[0] == "--self-test-serial") {
     if (HardwareReader.SelectSerial("BIOS123", "PRODUCT123", "CHASSIS123") != ("BIOS123", "BIOS") ||
         HardwareReader.SelectSerial("Default string", "PRODUCT123", "CHASSIS123") != ("PRODUCT123", "SystemProduct") ||

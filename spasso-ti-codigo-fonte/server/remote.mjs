@@ -1,6 +1,7 @@
 function host(value){if(typeof value!=='string'||value.length>253||!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?$/i.test(value)||value.includes('..'))throw Error('Informe IP ou nome DNS, com porta opcional.');const port=value.includes(':')?Number(value.split(':')[1]):null;if(port!==null&&(port<1||port>65535))throw Error('Porta inválida.');return value;}
 export function remoteSettings(body){
  if(typeof body?.enabled!=='boolean')throw Error('Configuração remota inválida.');
+ if(body.provider==='ultravnc'){if(!body.enabled)return {enabled:false,provider:'ultravnc',scope:'lan',unattended:true,port:5900};if(body.scope&&body.scope!=='lan')throw Error('UltraVNC disponível apenas na rede interna nesta versão.');return {enabled:true,provider:'ultravnc',scope:'lan',unattended:true,port:5900};}
  if(!body.enabled)return {enabled:false,server:'',relay:'',key:'',scope:'lan'};
  const key=String(body.key??'').trim();if(!/^[A-Za-z0-9+/]{43}=$/.test(key))throw Error('Use a chave pública id_ed25519.pub do servidor RustDesk.');
  if(!['lan','internet'].includes(body.scope??'lan'))throw Error('Rede inválida.');

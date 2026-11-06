@@ -3,8 +3,9 @@ namespace AssetTrack.Agent;
 public partial class App : System.Windows.Application
 {
     private Mutex? instance;
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
+        if(e.Args.Length==2&&e.Args[0]=="--connect-ticket"){try{await RemoteLauncher.Connect(e.Args[1]);}catch(Exception ex){System.Windows.MessageBox.Show(ex.Message,"Spasso TI — acesso remoto");}Shutdown();return;}
         if (e.Args.Length == 2 && e.Args[0] == "--bootstrap-install") { var result = 0; try { BootstrapInstall.Run(e.Args[1]); } catch (Exception ex) { System.Windows.MessageBox.Show(ex.Message,"Spasso TI"); result = 1; } Shutdown(result); return; }
         if (e.Args.Contains("--uninstall-service") && !ServiceInstaller.IsAdministrator) {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--uninstall-service") { UseShellExecute = true, Verb = "runas" }); } catch (System.ComponentModel.Win32Exception) { }

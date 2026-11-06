@@ -1,3 +1,5 @@
+> A partir da versão 0.11, consulte [UltraVNC na rede interna](ULTRAVNC-REDE-LOCAL.md). Este documento descreve a integração RustDesk anterior.
+
 # Acesso remoto não supervisionado — Spasso TI 0.10
 
 ## Comportamento

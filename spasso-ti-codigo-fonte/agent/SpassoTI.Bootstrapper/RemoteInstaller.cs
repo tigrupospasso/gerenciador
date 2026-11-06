@@ -1,6 +1,10 @@
 using System;using System.IO;using System.Net.Http;using System.Net.Http.Headers;using System.Diagnostics;using System.Security.Cryptography;using System.Collections.Generic;using System.Text.RegularExpressions;using System.Threading.Tasks;
 internal static class RemoteInstaller {
  internal static async Task InstallAsync(Uri portal,string token,string folder,Action<string> progress){
+  using(var policyClient=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(30)}){
+   policyClient.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+   using(var answer=await policyClient.GetAsync(new Uri(portal,"/api/agent/remote-config"))){if(answer.IsSuccessStatusCode){var policy=Program.Json.Deserialize<Dictionary<string,object>>(await answer.Content.ReadAsStringAsync());if(policy.ContainsKey("provider")&&Equals(policy["provider"],"ultravnc")){progress("Preparando acesso remoto corporativo automaticamente…");return;}}}
+  }
   var lockPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"SpassoTI","remote-access-operation.lock");
   FileStream operation=null;
   for(var attempt=0;attempt<120;attempt++){try{operation=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);break;}catch(IOException){await Task.Delay(500);}}
@@ -17,6 +21,7 @@ internal static class RemoteInstaller {
    }
   }
   if(!settings.ContainsKey("enabled")||!Equals(settings["enabled"],true))return;
+  if(settings.ContainsKey("provider")&&Equals(settings["provider"],"ultravnc")){progress("Preparando acesso remoto corporativo na rede interna…");return;}
   var server=settings["server"] as string;var relay=settings["relay"] as string??"";var key=settings["key"] as string;
   if(server==null||!Regex.IsMatch(server,"^[a-zA-Z0-9.-]+(:[0-9]{1,5})?$")||(!string.IsNullOrEmpty(relay)&&!Regex.IsMatch(relay,"^[a-zA-Z0-9.-]+(:[0-9]{1,5})?$"))||key==null||!Regex.IsMatch(key,"^[A-Za-z0-9+/]{43}=$"))throw new IOException("Configuração RustDesk inválida no portal.");
   progress("Preparando RustDesk para o suporte remoto da empresa…");
@@ -41,7 +46,7 @@ internal static class RemoteInstaller {
  private static string Run(string file,string args,int timeout){
   using(var process=Process.Start(new ProcessStartInfo(file,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true})){
    var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();if(!process.WaitForExit(timeout)){try{process.Kill();}catch{}throw new IOException("O componente RustDesk demorou para responder.");}
-   Task.WaitAll(stdout,stderr);if(process.ExitCode!=0)throw new IOException("RustDesk não concluiu a configuração ("+process.ExitCode+").");return stdout.Result;
+   if(!Task.WaitAll(new Task[]{stdout,stderr},timeout))throw new IOException("RustDesk manteve a saída de configuração aberta. O agente tentará concluir automaticamente.");if(process.ExitCode!=0)throw new IOException("RustDesk não concluiu a configuração ("+process.ExitCode+").");return stdout.Result;
   }
  }
 }

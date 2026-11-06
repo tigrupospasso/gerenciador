@@ -12,7 +12,7 @@ public static class RustDeskClient
   var file=Executable();if(file==null)return "";
   try{using var process=Process.Start(new ProcessStartInfo(file,"--get-id"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true});if(process==null)return "";
    var output=process.StandardOutput.ReadToEndAsync();var errors=process.StandardError.ReadToEndAsync();if(!process.WaitForExit(3000)){process.Kill();return "";}
-   var value=output.GetAwaiter().GetResult().Trim();return Regex.IsMatch(value,"^[0-9]{6,16}$")?value:"";
+   if(!output.Wait(1500))return "";var value=output.GetAwaiter().GetResult().Trim();return Regex.IsMatch(value,"^[0-9]{6,16}$")?value:"";
   }catch{return "";}
  }
 }

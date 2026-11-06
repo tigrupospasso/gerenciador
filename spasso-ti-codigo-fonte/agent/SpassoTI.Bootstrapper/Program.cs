@@ -37,6 +37,7 @@ internal sealed class SetupWindow : Form
     private readonly CheckBox consent = new CheckBox();
     private readonly Label status = new Label();
     private bool busy;
+    private bool remoteSetupPending;
     public SetupWindow()
     {
         Text="Spasso TI — instalação";ClientSize=new Size(620,600);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;Font=new Font("Segoe UI",10);BackColor=Color.White;AutoScaleMode=AutoScaleMode.Dpi;
@@ -50,7 +51,7 @@ internal sealed class SetupWindow : Form
         var stripe=new Panel { BackColor=Color.FromArgb(255,220,0),Location=new Point(0,138),Size=new Size(620,4) };
         var heading=new Label { Text="Conecte este computador ao TI",Font=new Font("Segoe UI",17,FontStyle.Bold),ForeColor=Color.FromArgb(12,50,115),Location=new Point(30,167),Size=new Size(560,42) };
         var description=new Label { Text="Uma instalação. Inventário e status automáticos desde o início do Windows. A localização segue as permissões do usuário.",ForeColor=Color.FromArgb(75,92,117),Location=new Point(32,220),Size=new Size(550,60) };
-        consent.Text="Autorizo o inventário, os dados de rede e sessões Windows e a localização permitida pelo Windows, incluindo estimativas por IP identificadas como aproximadas. Inclui RustDesk quando habilitado pelo TI. O TI poderá acessar sem aceite por atendimento se o modo corporativo não supervisionado estiver habilitado.";
+        consent.Text="Autorizo o inventário, os dados de rede e sessões Windows e a localização permitida pelo Windows, incluindo estimativas por IP identificadas como aproximadas. Inclui o componente UltraVNC de suporte remoto corporativo. Administradores do portal poderão acessar a tela sem aceite por atendimento quando o acesso estiver habilitado pelo TI.";
         consent.Location=new Point(32,294);consent.Size=new Size(550,104);
         install.Text="Instalar e conectar";install.Location=new Point(32,418);install.Size=new Size(550,48);install.BackColor=Color.FromArgb(12,50,115);install.ForeColor=Color.White;install.FlatStyle=FlatStyle.Flat;install.FlatAppearance.BorderSize=0;
         status.Location=new Point(32,487);status.Size=new Size(550,92);status.ForeColor=Color.FromArgb(75,92,117);status.Text="É necessário acesso à internet e autorização de administrador. O instalador prepara os componentes necessários automaticamente.";
@@ -63,7 +64,7 @@ internal sealed class SetupWindow : Form
     {
         if(!consent.Checked){status.Text="Leia e marque a autorização para continuar.";return;}
         install.Enabled=false;consent.Enabled=false;busy=true;install.Text="Preparando instalação…";
-        try { await Task.Run((Func<Task>)InstallAsync);status.Text="Instalação concluída. A janela do agente concluirá a permissão de localização no Windows.";install.Text="Concluído"; }
+        try { await Task.Run((Func<Task>)InstallAsync);status.Text=remoteSetupPending?"Agente instalado. O acesso remoto está sendo concluído automaticamente; o portal mostrará o resultado. A localização segue as permissões do Windows.":"Instalação concluída. A janela do agente concluirá a permissão de localização no Windows.";install.Text="Concluído"; }
         catch(Exception error){status.Text="Não foi possível concluir: "+error.Message;install.Text="Tentar novamente";install.Enabled=true;consent.Enabled=true;}
         finally{busy=false;}
     }
@@ -222,6 +223,11 @@ internal sealed class SetupWindow : Form
                 process.WaitForExit();if(process.ExitCode!=0)throw new IOException("O serviço não foi instalado. Procure o TI; a credencial protegida foi preservada para diagnóstico.");
             }
             await RemoteInstaller.InstallAsync(portal,token,folder,Progress);
+            Progress("Preparando e confirmando o acesso remoto. A primeira instalação pode levar alguns minutos…");
+            var service=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"SpassoTI","service","SpassoTI.Service.exe");
+            if(File.Exists(service))using(var setup=Process.Start(new ProcessStartInfo(service,"--complete-remote-setup"){UseShellExecute=false,CreateNoWindow=true})){
+                if(!setup.WaitForExit(490000)){try{setup.Kill();}catch{}remoteSetupPending=true;}else remoteSetupPending=setup.ExitCode!=0;
+            }
             if(File.Exists(PendingPath))File.Delete(PendingPath);
         }finally{
             // Remove the temporary credential only on successful consumption by the agent.
