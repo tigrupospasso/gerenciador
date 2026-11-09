@@ -15,3 +15,8 @@ windows-payload/
 windows-setup/
 installer-payload/
 downloads/*.exe
+
+# Dados privados da hospedagem local
+deploy/linux/.env
+deploy/linux/CREDENCIAIS-LOCAL.txt
+backups/

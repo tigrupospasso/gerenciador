@@ -1,8 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {randomBytes} from 'node:crypto';import {once} from 'node:events';import {createApp} from '../server/index.mjs';import {MemoryStore} from '../server/store.mjs';import {hash,token} from '../server/domain.mjs';import {privateV4} from '../server/remote-access.mjs';import {remoteSettings} from '../server/remote.mjs';
-test('UltraVNC is LAN-only and only accepts RFC1918 IPv4 endpoints',()=>{
+test('UltraVNC supports explicit network modes; direct endpoints remain RFC1918',()=>{
  for(const ip of ['10.1.2.3','172.16.0.2','172.31.2.3','192.168.3.55'])assert.equal(privateV4(ip),true);
  for(const ip of ['8.8.8.8','127.0.0.1','169.254.1.2','172.32.0.1','::1','1.2.3.4;calc','example.test'])assert.equal(privateV4(ip),false);
- assert.throws(()=>remoteSettings({enabled:true,provider:'ultravnc',scope:'internet'}));
+ assert.equal(remoteSettings({enabled:true,provider:'ultravnc',scope:'internet'}).scope,'internet');assert.throws(()=>remoteSettings({enabled:true,provider:'ultravnc',scope:'invalid'}));
  assert.equal(remoteSettings({enabled:true,provider:'ultravnc',unattended:false}).unattended,true);
 });
 test('VNC migration, private endpoints, one-use tickets, rotation, logout and administrator revocation',async t=>{
