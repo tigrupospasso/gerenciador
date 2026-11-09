@@ -5,11 +5,16 @@ function Protect-PrivateFile([string]$Path) {
     $acl = New-Object System.Security.AccessControl.FileSecurity
     $acl.SetAccessRuleProtection($true, $false)
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-    $acl.SetOwner($sid)
+    # Modifica somente a DACL; nao altera proprietario nem auditoria (SACL).
     foreach ($owner in @($sid, [System.Security.Principal.SecurityIdentifier]'S-1-5-18', [System.Security.Principal.SecurityIdentifier]'S-1-5-32-544')) {
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($owner, 'FullControl', 'Allow')))
     }
-    Set-Acl -LiteralPath $Path -AclObject $acl
+    $item = New-Object System.IO.FileInfo($Path)
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        $item.SetAccessControl($acl)
+    } else {
+        [System.IO.FileSystemAclExtensions]::SetAccessControl($item, $acl)
+    }
 }
 function Save-QuickOrigin([string]$Origin) {
     [System.IO.File]::WriteAllText($quickEnv, "QUICK_PUBLIC_ORIGIN=$Origin`n", (New-Object System.Text.UTF8Encoding($false)))

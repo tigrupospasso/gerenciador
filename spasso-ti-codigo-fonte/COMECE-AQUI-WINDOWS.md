@@ -36,3 +36,5 @@ Este e um Quick Tunnel gratuito, para testes, sem garantia de disponibilidade. D
 O hostname pode mudar se o tunel for recriado/reiniciado. Os agentes instalados guardam o endereco anterior: nesse caso, publique novamente e gere novos links para atualizar o vinculo. O script tenta aproveitar o tunel que ja estiver rodando. Isso nao substitui um dominio estavel para producao.
 
 Depois de publicar, use PUBLICAR-TESTE-GRATIS.cmd para retomar. INICIAR-SERVIDOR.cmd retorna a aplicacao ao modo local; nao serve para retomar a publicacao. Para suspender o acesso externo, pare o servico quick-tunnel no Docker Desktop, sem apagar volumes. O portal e banco continuam locais. A configuracao .env original e os dados do Render nao sao alterados pelo publicador.
+
+Se uma tentativa anterior mostrou SeSecurityPrivilege depois de copiar o backup, execute novamente PUBLICAR-TESTE-GRATIS.cmd atualizado, com seu usuario normal. A protecao do arquivo foi corrigida para modificar apenas as permissoes de acesso, sem alterar proprietario ou auditoria. O backup anterior e os volumes sao preservados.

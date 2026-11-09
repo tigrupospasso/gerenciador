@@ -26,3 +26,10 @@ test('Windows publisher authenticates Unicode passwords and Secure cookies throu
   } finally {app.closeAllConnections();await new Promise(resolve=>app.close(resolve));}
  });
 });
+
+test('Windows private-file ACL changes require no audit or owner privileges', {skip:process.platform!=='win32',timeout:60000},async()=>{
+ const aclFixture=fileURLToPath(new URL('./fixtures/private-file-acl.ps1',import.meta.url));
+ const project=fileURLToPath(new URL('../',import.meta.url));
+ const result=await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',aclFixture,'-ProjectRoot',project],{timeout:55000});
+ assert.match(result.stdout,/ACL_OK/);
+});
