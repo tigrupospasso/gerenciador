@@ -20,3 +20,6 @@ downloads/*.exe
 deploy/linux/.env
 deploy/linux/CREDENCIAIS-LOCAL.txt
 backups/
+
+deploy/windows/private/
+LINK-TESTE.txt

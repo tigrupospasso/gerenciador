@@ -21,3 +21,18 @@ Para atender outras unidades, configure um endereco HTTPS fixo, por exemplo usan
 Mantenha a mensagem da janela para diagnostico. **Docker instalado** e **Engine running** sao coisas diferentes; confirme o estado do aplicativo. Uma restricao de acesso da sessao do assistente ao canal interno do Docker nao significa que o atalho, executado pelo usuario no Windows, esteja sem acesso.
 
 Nao use **Delete**, **Reset to factory defaults** nem remova volumes para tentar resolver a inicializacao: isso pode apagar dados. O iniciador nao depende dessas acoes.
+
+## Link gratuito para demonstracao (sem dominio)
+
+1. No painel local, altere a senha do administrador para uma senha exclusiva de pelo menos 16 caracteres. O publicador verifica o login antes de abrir o tunel.
+2. Com Docker e servidor local funcionando, abra PUBLICAR-TESTE-GRATIS.cmd. Nao precisa executar como administrador.
+3. Informe seu email e senha atuais do portal. A senha nao aparece nem e gravada pelo publicador.
+4. Aguarde backup e build. Confirme o login novamente quando solicitado para ativar o modo remoto pela internet.
+5. O navegador abrira o endereco HTTPS trycloudflare.com. Ele tambem fica em LINK-TESTE.txt.
+6. No celular, desligue Wi-Fi e confira se o login funciona pelo link publico. Depois gere Cadastro rapido nesse endereco e instale em um PC de teste autorizado. Confirme inventario, localizacao disponivel e acesso remoto pelo navegador a partir de outra rede.
+
+Este e um Quick Tunnel gratuito, para testes, sem garantia de disponibilidade. Deixe PC e Docker ligados, sem suspensao. O painel exige login; nao compartilhe senhas nem links de cadastro com terceiros.
+
+O hostname pode mudar se o tunel for recriado/reiniciado. Os agentes instalados guardam o endereco anterior: nesse caso, publique novamente e gere novos links para atualizar o vinculo. O script tenta aproveitar o tunel que ja estiver rodando. Isso nao substitui um dominio estavel para producao.
+
+Depois de publicar, use PUBLICAR-TESTE-GRATIS.cmd para retomar. INICIAR-SERVIDOR.cmd retorna a aplicacao ao modo local; nao serve para retomar a publicacao. Para suspender o acesso externo, pare o servico quick-tunnel no Docker Desktop, sem apagar volumes. O portal e banco continuam locais. A configuracao .env original e os dados do Render nao sao alterados pelo publicador.
