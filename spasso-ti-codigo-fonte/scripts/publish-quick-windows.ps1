@@ -16,21 +16,45 @@ function Save-QuickOrigin([string]$Origin) {
     Protect-PrivateFile $quickEnv
 }
 function Login-Administrator([string]$Origin) {
-    $email = Read-Host 'Email do administrador do portal'
+    $email = (Read-Host 'Email do administrador do portal').Trim()
     $secure = Read-Host 'Senha atual do portal (nao aparece na tela)' -AsSecureString
     $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try { $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
-    if ($password.Length -lt 16) { throw 'Antes de publicar, altere sua senha no painel para uma senha exclusiva com pelo menos 16 caracteres. Depois execute este atalho novamente.' }
+    $authSession = $null
+    $login = $null
     try {
-        $body = @{email=$email;password=$password} | ConvertTo-Json -Compress
-        $login = Invoke-RestMethod -Uri 'http://localhost:3000/api/login' -Method Post -ContentType 'application/json' -Headers @{Origin=$Origin} -Body $body -SessionVariable authSession -TimeoutSec 15
-    } finally { $password = $null; $body = $null; $secure.Dispose() }
-    # A verificacao e feita no loopback. O navegador publico continua com cookie Secure.
-    foreach ($cookie in $authSession.Cookies.GetCookies([uri]'https://localhost:3000')) { $cookie.Secure = $false }
-    $session = Invoke-RestMethod -Uri 'http://localhost:3000/api/session' -WebSession $authSession -TimeoutSec 15
-    if ($session.user.role -ne 'admin') { throw 'Use uma conta Administrador do portal.' }
-    return @{web=$authSession;csrf=$login.csrf;origin=$Origin}
+        if ($password.Length -lt 16) { throw 'Antes de publicar, altere sua senha no painel para uma senha exclusiva com pelo menos 16 caracteres. Depois execute este atalho novamente.' }
+        $body = [Text.Encoding]::UTF8.GetBytes((@{email=$email;password=$password} | ConvertTo-Json -Compress))
+        Write-Host 'Validando email e senha no portal local...'
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:3000/api/login' -Method Post -ContentType 'application/json; charset=utf-8' -Headers @{Origin=$Origin} -Body $body -TimeoutSec 15
+        } catch {
+            $status = 0
+            if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+            if ($status -eq 401) { throw 'O portal local recusou o email ou a senha. Use a mesma conta de http://localhost:3000 (o portal antigo do Render tem contas separadas).' }
+            throw "Nao foi possivel validar o login no portal local (HTTP $status)."
+        }
+        $login = $response.Content | ConvertFrom-Json
+        $setCookie = [string]$response.Headers['Set-Cookie']
+        if ($setCookie -notmatch '(?:^|[,;]\s*)assettrack=([A-Za-z0-9_-]{43})(?:;|$)') { throw 'O login foi aceito, mas o servidor nao devolveu uma sessao valida.' }
+        # Cookie jar explicito apenas para chamadas no loopback: nao depende de como
+        # Windows PowerShell importa um Set-Cookie Secure recebido por HTTP local.
+        # O cookie enviado ao navegador publico continua HttpOnly/SameSite/Secure.
+        $authSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $cookie = New-Object Net.Cookie('assettrack', $matches[1], '/', 'localhost')
+        $authSession.Cookies.Add($cookie)
+        Write-Host 'Login aceito. Confirmando a sessao de administrador...'
+        try { $session = Invoke-RestMethod -Uri 'http://localhost:3000/api/session' -WebSession $authSession -TimeoutSec 15 }
+        catch { throw 'Email e senha aceitos, mas a confirmacao da sessao local falhou. Nenhum tunel novo foi aberto.' }
+        if ($session.user.role -ne 'admin') { throw 'Use uma conta Administrador do portal.' }
+        return @{web=$authSession;csrf=$login.csrf;origin=$Origin}
+    } finally {
+        $password = $null
+        if ($body -is [byte[]]) { [Array]::Clear($body, 0, $body.Length) }
+        $body = $null
+        $secure.Dispose()
+    }
 }
 function Logout-Administrator($Auth) {
     if ($Auth) {
