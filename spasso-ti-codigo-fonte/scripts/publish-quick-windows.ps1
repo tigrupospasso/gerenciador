@@ -66,6 +66,30 @@ function Logout-Administrator($Auth) {
         try { Invoke-RestMethod -Uri 'http://localhost:3000/api/logout' -Method Post -ContentType 'application/json' -Body '{}' -WebSession $Auth.web -Headers @{Origin=$Auth.origin;'X-CSRF-Token'=$Auth.csrf} -TimeoutSec 10 | Out-Null } catch { }
     }
 }
+function Get-QuickTunnelOrigin([string]$Log) {
+    # Somente logs da execucao atual chegam aqui. Nunca usar hostname de uma execucao encerrada.
+    if ($Log -notmatch 'Registered tunnel connection') { return $null }
+    $urls = [regex]::Matches($Log, 'https://[a-z0-9-]+\.trycloudflare\.com')
+    if ($urls.Count -gt 0) { return $urls[$urls.Count-1].Value }
+    return $null
+}
+function Wait-PublicPortal([string]$Origin, [int]$TimeoutSeconds = 180) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $lastStatus = 'sem resposta'
+    while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        try {
+            $health = Invoke-RestMethod -Uri ($Origin + '/healthz') -TimeoutSec 10
+            if ($health.status -eq 'ok') { return }
+            $lastStatus = 'resposta diferente do portal'
+        } catch {
+            $lastStatus = 'falha de rede ou DNS'
+            if ($_.Exception.Response) { $lastStatus = 'HTTP ' + [int]$_.Exception.Response.StatusCode }
+        }
+        Write-Host ('Aguardando conexao publica (' + $lastStatus + ')...')
+        Start-Sleep -Seconds 3
+    }
+    throw ('O portal local esta iniciado, mas o tunel publico nao ficou acessivel: ' + $lastStatus + '. Consulte o diagnostico indicado abaixo.')
+}
 $auth = $null
 $startedTunnel = $false
 $completed = $false
@@ -108,15 +132,19 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel iniciar Cloudflare Tunnel.' }
         $startedTunnel = $true
     }
-    Write-Host 'Aguardando o endereco HTTPS gratuito...'
+    $tunnelId = & $docker @composeArgs ps -q quick-tunnel
+    if (-not $tunnelId) { throw 'O container do tunel nao foi encontrado.' }
+    $tunnelStartedAt = & $docker inspect --format '{{.State.StartedAt}}' $tunnelId
+    if ($LASTEXITCODE -ne 0 -or -not $tunnelStartedAt) { throw 'Nao foi possivel identificar a execucao atual do tunel.' }
+    Write-Host 'Aguardando endereco HTTPS e conexao ativa com Cloudflare...'
     $publicOrigin = $null
     for ($attempt=0; $attempt -lt 45; $attempt++) {
-        $log = (& $docker @composeArgs logs --no-color --tail 1000 quick-tunnel 2>&1 | Out-String)
-        $urls = [regex]::Matches($log, 'https://[a-z0-9-]+\.trycloudflare\.com')
-        if ($urls.Count -gt 0) { $publicOrigin = $urls[$urls.Count-1].Value; break }
+        $log = (& $docker @composeArgs logs --since $tunnelStartedAt --no-color --tail 1000 quick-tunnel 2>&1 | Out-String)
+        $publicOrigin = Get-QuickTunnelOrigin $log
+        if ($publicOrigin) { break }
         Start-Sleep -Seconds 2
     }
-    if (-not $publicOrigin) { throw 'Cloudflare nao forneceu um endereco. Confira sua conexao de internet e tente novamente.' }
+    if (-not $publicOrigin) { throw 'O tunel nao confirmou conexao com Cloudflare. Consulte o diagnostico indicado abaixo.' }
     Write-Host 'Fazendo backup do banco antes da atualizacao...'
     $backupFolder = Join-Path $projectRoot 'backups'
     New-Item -ItemType Directory -Path $backupFolder -Force | Out-Null
@@ -130,8 +158,7 @@ try {
     Write-Host 'Preparando portal e instalador para o endereco publico. Aguarde o build...'
     & $docker @composeArgs up --build -d --wait --wait-timeout 900 app
     if ($LASTEXITCODE -ne 0) { throw 'Build ou inicializacao falhou. Dados e backup preservados.' }
-    $health = Invoke-RestMethod -Uri ($publicOrigin + '/healthz') -TimeoutSec 30
-    if ($health.status -ne 'ok') { throw 'O endereco publico ainda nao respondeu.' }
+    Wait-PublicPortal $publicOrigin
     Write-Host 'Confirme novamente o login para ativar o modo remoto pela internet.'
     $auth = Login-Administrator $publicOrigin
     $remote = @{enabled=$true;provider='ultravnc';scope='internet';unattended=$true} | ConvertTo-Json -Compress
@@ -150,6 +177,15 @@ try {
     Start-Process $publicOrigin -WindowStyle Hidden
 } catch {
     Write-Host ("`nNao foi possivel concluir: " + $_.Exception.Message) -ForegroundColor Red
+    if ($composeArgs -and $tunnelStartedAt) {
+        try {
+            $diagnostic = Join-Path $private 'quick-diagnostic.log'
+            $recentLogs = (& $docker @composeArgs logs --since $tunnelStartedAt --no-color --tail 120 quick-tunnel 2>&1 | Out-String)
+            [IO.File]::WriteAllText($diagnostic, $recentLogs, (New-Object Text.UTF8Encoding($false)))
+            Protect-PrivateFile $diagnostic
+            Write-Host ('Diagnostico do tunel salvo em: ' + $diagnostic)
+        } catch { Write-Host 'Nao foi possivel salvar o diagnostico do tunel.' }
+    }
 } finally {
     Logout-Administrator $auth
     if (-not $completed -and $startedTunnel) {

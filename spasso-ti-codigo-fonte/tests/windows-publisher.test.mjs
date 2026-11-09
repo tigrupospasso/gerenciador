@@ -33,3 +33,10 @@ test('Windows private-file ACL changes require no audit or owner privileges', {s
  const result=await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',aclFixture,'-ProjectRoot',project],{timeout:55000});
  assert.match(result.stdout,/ACL_OK/);
 });
+
+test('Windows Quick Tunnel waits for current connector and retries transient HTTP 530', {skip:process.platform!=='win32',timeout:60000},async()=>{
+ const readinessFixture=fileURLToPath(new URL('./fixtures/quick-tunnel-readiness.ps1',import.meta.url));
+ const project=fileURLToPath(new URL('../',import.meta.url));
+ const result=await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',readinessFixture,'-ProjectRoot',project],{timeout:55000});
+ assert.match(result.stdout,/TUNNEL_READINESS_OK/);
+});
