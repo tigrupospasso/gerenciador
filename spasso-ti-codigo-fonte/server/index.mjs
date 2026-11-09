@@ -55,6 +55,7 @@ export async function createApp(config, store) {
         if(path==='/api/install/download' && method==='POST'){
           if(!limit('download:'+req.socket.remoteAddress,6))return send(429,{error:'Aguarde um minuto.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{error:'Link inválido, expirado ou já utilizado.'});
+          if(config.installerEnabled===false)return send(503,{error:'Servidor em modo local. Configure um endereco HTTPS externo antes de instalar agentes.'});
           let binary;try{binary=await readFile(new URL('../downloads/SpassoTI.Setup.exe',import.meta.url));}catch{return send(503,{error:'O instalador desta versão ainda não foi publicado pelo administrador.'});}
           res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="SpassoTI-'+b.code+'.exe"'});res.end(binary);return;
         }
@@ -126,7 +127,7 @@ export async function createApp(config, store) {
         const currentUser=await users.byId(session.userId);
         if(!currentUser?.active || currentUser.version!==session.version){sessions.delete(hash(cookie));return send(401,{error:'Acesso alterado. Faça login novamente.'});}
         if(method!=='GET' && req.headers['x-csrf-token']!==session.csrf)return send(403,{error:'Sessão inválida.'});
-        if(path==='/api/session' && method==='GET')return send(200,{csrf:session.csrf,email:currentUser.email,user:publicUser(currentUser),store:config.store});
+        if(path==='/api/session' && method==='GET')return send(200,{csrf:session.csrf,email:currentUser.email,user:publicUser(currentUser),installerReady:config.installerEnabled!==false,store:config.store});
         if(path==='/api/logout' && method==='POST'){sessions.delete(hash(cookie));relay.revokeSession(hash(cookie));res.setHeader('Set-Cookie','assettrack=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}
         if(path==='/api/me/password' && method==='POST'){
           const b=await body();if(!verify(currentUser,b.currentPassword))return send(400,{error:'Senha atual incorreta.'});
@@ -231,7 +232,7 @@ if(process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]) {
   if(!['memory','postgres'].includes(e.STORE??'postgres'))throw Error('STORE inválido.');
   if(production && e.STORE==='memory')throw Error('Produção exige PostgreSQL.');
   const store=e.STORE==='memory'?new MemoryStore():new PgStore((await import('./db.mjs')).createPool(e));
-  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',remoteAccessKey:e.REMOTE_ACCESS_KEY,remoteDefault:e.REMOTE_ACCESS_ENABLED==='true'?{enabled:true,provider:'ultravnc',scope:e.REMOTE_SCOPE??'internet',unattended:true}:null,geocoderUrl:e.GEOCODER_URL,geocoderEnabled:e.GEOCODER_ENABLED!=='false',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
+  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',remoteAccessKey:e.REMOTE_ACCESS_KEY,installerEnabled:e.INSTALLER_ENABLED!=='false',remoteDefault:e.REMOTE_ACCESS_ENABLED==='true'?{enabled:true,provider:'ultravnc',scope:e.REMOTE_SCOPE??'internet',unattended:true}:null,geocoderUrl:e.GEOCODER_URL,geocoderEnabled:e.GEOCODER_ENABLED!=='false',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
   server.listen(Number(e.PORT??3000),e.HOST??'127.0.0.1',()=>console.log(`Spasso TI: ${e.PUBLIC_ORIGIN}; armazenamento ${e.STORE??'postgres'}`));
   for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(async()=>{await store.close();process.exit(0);}));
 }

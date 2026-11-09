@@ -1,3 +1,5 @@
+> **Usando seu Windows com Docker Desktop:** siga [COMECE-AQUI-WINDOWS.md](COMECE-AQUI-WINDOWS.md) e execute `INICIAR-SERVIDOR.cmd`. Nao precisa instalar Ubuntu nem formatar o computador.
+
 > **Versão 0.12 — servidor Linux e atendimento no navegador:** consulte [COMECE-AQUI-LINUX.md](COMECE-AQUI-LINUX.md). O pacote prepara hospedagem própria e acesso entre unidades; a publicação exige Linux instalado, endereço HTTPS e teste externo.
 
 > **Versão 0.11 — UltraVNC na rede interna:** use o [guia de instalação e teste](docs/ULTRAVNC-REDE-LOCAL.md). O portal permanece no Render; não é necessário configurar IP/ID manualmente. As instruções RustDesk anteriores são históricas.

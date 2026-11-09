@@ -11,3 +11,8 @@ data
 *.dump
 *.zip
 ACESSO-INICIAL.txt
+
+backups
+**/.env
+deploy/linux/CREDENCIAIS-LOCAL.txt
+deploy/windows/private

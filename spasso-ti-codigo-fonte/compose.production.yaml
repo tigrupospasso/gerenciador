@@ -1,6 +1,10 @@
 services:
   app:
+    build:
+      args:
+        PUBLIC_ORIGIN: https://${DOMAIN:?Defina DOMAIN}
     environment:
+      INSTALLER_ENABLED: "true"
       NODE_ENV: production
       PUBLIC_ORIGIN: https://${DOMAIN}
   caddy:
