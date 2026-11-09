@@ -82,7 +82,7 @@ public static class HardwareReader
             }
             var result = System.Text.Json.JsonSerializer.Deserialize<HardwareInfo>(System.Text.Json.JsonSerializer.Serialize(cached, Protocol.Json), Protocol.Json)!;
             result.CollectedAt = DateTimeOffset.UtcNow;
-            result.RustdeskId = RustDeskClient.ReadId();
+            result.RustdeskId = ""; // Current remote support does not launch legacy clients during inventory.
             try {
                 foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback).Take(32)) {
                     var ips = adapter.GetIPProperties().UnicastAddresses.Where(a => a.Address.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6).Select(a => a.Address.ToString().Split('%')[0]).Distinct().Take(32).ToList();

@@ -126,6 +126,8 @@ sudo bash SPASSO-LINUX.sh atualizar
 sudo bash SPASSO-LINUX.sh parar
 ```
 
+Para atualizar o codigo, obtenha a nova versao do pacote ou repositorio, preservando `deploy/linux/.env` e os volumes; depois execute `atualizar`, que recompila as imagens com os arquivos presentes. O comando nao baixa codigo do GitHub por conta propria.
+
 O backup contém banco e chave privada. Copie para outro disco seguro e teste restauração em ambiente separado. Guardar somente no mesmo PC não protege de defeito no disco.
 
 O pacote cria um banco local novo. Os dados do banco anterior permanecem na hospedagem anterior até uma migração PostgreSQL validada. Migrar para Microsoft SQL Server é uma etapa separada, ainda não implementada. Não apague a base anterior nem substitua a chave de criptografia de uma base já existente sem um plano de migração.
