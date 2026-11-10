@@ -40,3 +40,9 @@ Depois de publicar, use PUBLICAR-TESTE-GRATIS.cmd para retomar. INICIAR-SERVIDOR
 Se uma tentativa anterior mostrou SeSecurityPrivilege depois de copiar o backup, execute novamente PUBLICAR-TESTE-GRATIS.cmd atualizado, com seu usuario normal. A protecao do arquivo foi corrigida para modificar apenas as permissoes de acesso, sem alterar proprietario ou auditoria. O backup anterior e os volumes sao preservados.
 
 O publicador considera apenas os logs desde o inicio atual do container quick-tunnel e espera a confirmacao de conexao. Erros transitorios no HTTPS, inclusive 530, sao repetidos por ate tres minutos. Se persistirem, os logs recentes sao salvos em deploy/windows/private/quick-diagnostic.log antes de parar o tunel iniciado na tentativa. O diagnostico ajuda a distinguir falha de rede, DNS ou conexao do conector; nao altere firewall ou Defender sem identificar a causa.
+
+## Fluidez do atendimento remoto
+
+A tela de atendimento permite alternar entre Mais fluido (padrao), Equilibrado e Mais nitido durante a sessao. Mais fluido solicita menor qualidade JPEG para reduzir o volume de imagem, quando o codificador negociado oferece esse recurso. A compressao permanece no nivel moderado para evitar elevar desnecessariamente o uso de CPU. O efeito deve ser comparado no PC real; nao elimina latencia de rede ou sobrecarga de captura.
+
+A alteracao e do portal: execute PUBLICAR-TESTE-GRATIS.cmd para recompilar a aplicacao e depois recarregue a tela de atendimento. Nao e necessario reinstalar o agente para usar esse seletor. Aguarde terminar qualquer atendimento antes de atualizar, pois o build reinicia a aplicacao e encerra sessoes em andamento.
