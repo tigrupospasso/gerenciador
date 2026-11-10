@@ -183,6 +183,14 @@ internal sealed class SetupWindow : Form
                     if(values.ContainsKey("SERVER_URL")&&values.ContainsKey("DEVICE_TOKEN"))existing=new Dictionary<string,object>{{"serverUrl",values["SERVER_URL"]},{"deviceToken",values["DEVICE_TOKEN"]}};
                 }
                 if(existing!=null){
+                    var previous=new Uri((string)existing["serverUrl"]);
+                    if(previous.GetLeftPart(UriPartial.Authority)!=portal.GetLeftPart(UriPartial.Authority)){
+                        var decision=MessageBox.Show("Este computador usa "+previous.GetLeftPart(UriPartial.Authority)+".\nMigrar o vínculo para "+portal.GetLeftPart(UriPartial.Authority)+"?\nA credencial antiga não será enviada ao novo servidor.","Spasso TI — migração de servidor",MessageBoxButtons.YesNo,MessageBoxIcon.Question);
+                        if(decision!=DialogResult.Yes)throw new IOException("Migração cancelada. O vínculo atual foi preservado.");
+                        existing=null;
+                    }
+                }
+                if(existing!=null){
                     var existingServer=new Uri((string)existing["serverUrl"]);
                     if(existingServer.GetLeftPart(UriPartial.Authority)!=portal.GetLeftPart(UriPartial.Authority))throw new IOException("Este PC está vinculado a outro portal. A alteração exige manutenção do TI.");
                     token=(string)existing["deviceToken"];

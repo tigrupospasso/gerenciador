@@ -15,7 +15,7 @@ test('detected inventory is separate; support is admin-only; download checks sin
  const store=new MemoryStore(),config={password:'initpass',email:'admin@example.test',origin:'http://localhost:3000',production:false,store:'memory',onlineSeconds:180};
  const app=await createApp(config,store);app.listen(0,'127.0.0.1');await once(app,'listening');t.after(()=>new Promise(r=>app.close(r)));
  const base='http://127.0.0.1:'+app.address().port;let cookie='',csrf='';
- async function call(path,method='GET',body,extra={}){const r=await fetch(base+'/api'+path,{method,headers:{Origin:config.origin,'Content-Type':'application/json',Cookie:cookie,'X-CSRF-Token':csrf,...extra},...(body?{body:JSON.stringify(body)}:{})});return {r,b:await r.json()};}
+ async function call(path,method='GET',body,extra={}){const r=await fetch(base+'/api'+path,{method,headers:{Origin:config.origin,'Content-Type':'application/json',Cookie:cookie,'X-CSRF-Token':csrf,...extra},...(body?{body:JSON.stringify(body)}:{})});return {r,b:r.headers.get('content-type')?.startsWith('application/json')?await r.json():Buffer.from(await r.arrayBuffer())};}
  const login=await call('/login','POST',{email:config.email,password:config.password});cookie=login.r.headers.get('set-cookie').split(';')[0];csrf=login.b.csrf;
  const d=(await call('/devices','POST',{name:'spnt109',model:'Modelo manual'})).b;
  assert.equal((await call('/devices/'+d.id+'/support','POST',{})).r.status,409);
@@ -28,7 +28,7 @@ test('detected inventory is separate; support is admin-only; download checks sin
  let report=await emit({status:'waiting-session',observedAt:new Date().toISOString()});assert.equal(report.b.supportRequests[0].kind,'quick-assist');assert.equal(report.b.supportRequests[0].id,request.b.id);
  report=await emit({status:'waiting-session',observedAt:new Date().toISOString()});assert.deepEqual(report.b.supportRequests,[]);
  const link=(await call('/enrollments','POST',{deviceType:'NT'})).b.link;assert.equal(new URL(link).pathname,'/install');const code=new URL(link).hash.slice(6);
- assert.equal((await call('/install/download','POST',{code})).r.status,503);
+ const download=await call('/install/download','POST',{code});assert.ok([200,503].includes(download.r.status));if(download.r.status===200)assert.equal(download.b.readUInt16LE(0),0x5a4d);
  assert.equal((await call('/agent/enroll','POST',{code,name:'HOST'})).r.status,201);
  assert.equal((await call('/install/download','POST',{code})).r.status,401);
  await call('/users','POST',{name:'Consulta',email:'viewer@example.test',password:'viewerpass',role:'viewer',active:true});

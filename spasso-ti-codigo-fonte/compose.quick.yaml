@@ -1,0 +1,16 @@
+# Use somente com compose.yaml e scripts/publish-quick-windows.ps1.
+services:
+  app:
+    build:
+      args:
+        PUBLIC_ORIGIN: ${QUICK_PUBLIC_ORIGIN:?Execute PUBLICAR-TESTE-GRATIS.cmd}
+    environment:
+      NODE_ENV: production
+      PUBLIC_ORIGIN: ${QUICK_PUBLIC_ORIGIN}
+      INSTALLER_ENABLED: 'true'
+      REMOTE_ACCESS_ENABLED: 'true'
+      REMOTE_SCOPE: internet
+  quick-tunnel:
+    image: cloudflare/cloudflared:2026.10.7
+    command: tunnel --no-autoupdate --url http://app:3000
+    restart: unless-stopped

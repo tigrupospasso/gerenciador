@@ -51,10 +51,23 @@ jobs:
           name: SpassoTI-Windows-Setup
           path: spasso-ti-codigo-fonte/windows-setup/SpassoTI.Setup.exe
           retention-days: 7
+  linux-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n spasso-ti-codigo-fonte/SPASSO-LINUX.sh spasso-ti-codigo-fonte/deploy/linux/INSTALAR-DOCKER.sh
+      - run: docker compose -f spasso-ti-codigo-fonte/deploy/linux/compose.yaml config --quiet
+        env:
+          PUBLIC_ORIGIN: https://spasso-ti-ci.example.invalid
+          DOMAIN: spasso-ti-ci.example.invalid
+          ADMIN_EMAIL: ti@example.test
+          ADMIN_PASSWORD: disposable-ci-only
+          POSTGRES_PASSWORD: disposable-ci-only
+          REMOTE_ACCESS_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t spasso-ti-ci spasso-ti-codigo-fonte
-      - run: docker run --rm spasso-ti-ci node -e "if(require('fs').statSync('/app/downloads/SpassoTI.Setup.exe').size<1024)process.exit(1)"
+      - run: docker build --build-arg PUBLIC_ORIGIN=https://spasso-ti-ci.example.invalid -t spasso-ti-ci spasso-ti-codigo-fonte
+      - run: docker run --rm spasso-ti-ci node -e "const b=require('fs').readFileSync('/app/downloads/SpassoTI.Setup.exe');if(b.length<1024||!b.includes(Buffer.from('https://spasso-ti-ci.example.invalid')))process.exit(1)"
 

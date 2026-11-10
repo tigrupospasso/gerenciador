@@ -69,7 +69,7 @@ internal static class ServiceInstaller
             using (var startup = Registry.LocalMachine.CreateSubKey(RunKey)) startup.SetValue("SpassoTI.UserAgent", "\"" + AgentPath + "\" --session-agent", RegistryValueKind.String);
             using (var marker = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\SpassoTI")){marker.SetValue("Installed",1,RegistryValueKind.DWord);marker.SetValue("PortalUrl",configuration.ServerUrl);}
             using(var protocol=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Classes\spassoti")){protocol.SetValue("","URL:Spasso TI");protocol.SetValue("URL Protocol","");using var command=protocol.CreateSubKey(@"shell\open\command");command.SetValue("","\""+AgentPath+"\" --connect-ticket \"%1\"");}
-            using (var uninstall = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI")) { uninstall.SetValue("DisplayName", "Spasso TI"); uninstall.SetValue("Publisher", "Grupo Spasso"); uninstall.SetValue("DisplayVersion", "0.11.0"); uninstall.SetValue("UninstallString", "\"" + AgentPath + "\" --uninstall-service"); uninstall.SetValue("NoModify", 1); uninstall.SetValue("NoRepair", 1); }
+            using (var uninstall = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SpassoTI")) { uninstall.SetValue("DisplayName", "Spasso TI"); uninstall.SetValue("Publisher", "Grupo Spasso"); uninstall.SetValue("DisplayVersion", "0.12.0"); uninstall.SetValue("UninstallString", "\"" + AgentPath + "\" --uninstall-service"); uninstall.SetValue("NoModify", 1); uninstall.SetValue("NoRepair", 1); }
             if (File.Exists(backup)) File.Delete(backup);
         } catch {
             if (existed) {
