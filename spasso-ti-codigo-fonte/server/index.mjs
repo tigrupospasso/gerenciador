@@ -1,3 +1,5 @@
+import {Quotations} from './quotations.mjs';
+import {quotationWorkbook} from './quotation-export.mjs';
 import {RemoteRelay} from './remote-relay.mjs';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -21,6 +23,7 @@ export async function createApp(config, store) {
   const users=store.users??(store.pool?new PgUsers(store.pool):new MemoryUsers());store.users=users;
   await users.init();await users.bootstrap(config.email,config.password);
   const deviceManager=store.deviceManager??new DeviceManager(store);store.deviceManager=deviceManager;await deviceManager.init();
+  const quotations=new Quotations(store,config.productLookup);await quotations.init();
   const remote=new RemoteSettings(store,config.remoteDefault);
   const remoteAccess=new RemoteAccessVault(store,config.remoteAccessKey);await remoteAccess.init();
   const relay=new RemoteRelay(async info=>{
@@ -90,7 +93,7 @@ export async function createApp(config, store) {
           if(path.endsWith('/provision'))return send(200,await remoteAccess.provision(d.id,policy));
           const b=await body();if(path.endsWith('/confirm')&&((b.provider==='ultravnc')!==(policy.provider==='ultravnc')||(policy.provider==='ultravnc'&&policy.scope==='internet'&&b.transport!=='relay')))return send(409,{error:'Provedor remoto alterado.'});const ok=path.endsWith('/confirm')?await remoteAccess.confirm(d.id,b):await remoteAccess.failure(d.id,b);return ok?send(200,{ok:true}):send(409,{error:'Configuração de acesso substituída. Tente novamente.'});
         }
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.12.0',internetRemote:true,ultravnc:true,rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.13.0',internetRemote:true,ultravnc:true,rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
         if(path==='/api/agent/reinstall' && method==='POST'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link.'});const d=await enrollments.reinstall(b.code,hash(auth.slice(7)));if(!d)return send(409,{code:'existing_binding_invalid',error:'A credencial antiga não é mais aceita. Use Atualizar agente no equipamento do portal.'});
@@ -133,6 +136,37 @@ export async function createApp(config, store) {
           const b=await body();if(!verify(currentUser,b.currentPassword))return send(400,{error:'Senha atual incorreta.'});
           await users.password(currentUser.id,credentials(b.password),currentUser.version);await remoteAccess.revokeUser(currentUser.id);
           console.info('audit: own password changed',currentUser.id);return send(200,{ok:true,relogin:true});
+        }
+        if(path==='/api/quotations'){
+          if(method==='GET')return send(200,await quotations.list());
+          if(currentUser.role!=='admin')return send(403,{error:'Somente administradores podem alterar cotações.'});
+          if(method==='POST')return send(201,await quotations.create(await body(),currentUser));
+          return send(405,{error:'Método inválido.'});
+        }
+        const qm=path.match(/^\/api\/quotations\/([a-f0-9-]{36})(?:\/(items|refresh|excel)(?:\/([a-f0-9-]{36}))?)?$/);
+        if(qm){
+          const [,id,action,itemId]=qm;
+          if(method==='GET'&&(!action||action==='excel')){
+            const q=await quotations.get(id);if(!q)return send(404,{error:'Cotação não encontrada.'});
+            if(action==='excel'){const data=await quotationWorkbook(q);res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="SpassoTI-Cotacao-'+id.slice(0,8)+'.xlsx"'});res.end(data);return;}
+            return send(200,q);
+          }
+          if(currentUser.role!=='admin')return send(403,{error:'Somente administradores podem alterar cotações.'});
+          if(!['POST','DELETE'].includes(method))return send(405,{error:'Método inválido.'});
+          const b=await body();let q;
+          if(!action&&method==='POST')q=await quotations.update(id,b);
+          else if(!action&&method==='DELETE'){const removed=await quotations.remove(id,b.revision);return removed?send(200,{ok:true}):send(404,{error:'Cotação não encontrada.'});}
+          else if(action==='items'&&!itemId&&method==='POST'){
+            if(!limit('quote-fetch:'+currentUser.id,20))return send(429,{error:'Aguarde um minuto antes de consultar mais lojas.'});
+            if(!await quotations.get(id))return send(404,{error:'Cotação não encontrada.'});q=await quotations.add(id,b);
+          }
+          else if(action==='items'&&itemId)q=method==='DELETE'?await quotations.removeItem(id,itemId,b):await quotations.editItem(id,itemId,b);
+          else if(action==='refresh'&&method==='POST'){
+            if(!limit('quote-refresh:'+currentUser.id,30))return send(429,{error:'Aguarde um minuto antes de atualizar mais preços.'});
+            q=await quotations.refresh(id,b);
+          }
+          else return send(405,{error:'Método inválido.'});
+          return q?send(200,q):send(404,{error:'Cotação não encontrada.'});
         }
         if(path==='/api/devices' && method==='GET')return send(200,(await store.list()).map(d=>publicDevice(d,config.onlineSeconds)));
         const addressMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/address$/);
@@ -212,10 +246,11 @@ export async function createApp(config, store) {
       }
       const novnc=path.match(/^\/vendor\/novnc\/((?:core|vendor)\/[a-zA-Z0-9_./-]+\.js)$/);
       if(method==='GET'&&novnc&&!novnc[1].split('/').includes('..')){try{const data=await readFile(new URL('../node_modules/@novnc/novnc/'+novnc[1],import.meta.url));res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});res.end(data);return;}catch{return send(404,{error:'Recurso ausente.'});}}
-      const assets={'/remote':['../web/remote.html','text/html'],'/remote.js':['../web/remote.js','text/javascript'],'/remote.css':['../web/remote.css','text/css'],'/report':['../web/report.html','text/html'],'/report.js':['../web/report.js','text/javascript'],'/report.css':['../web/report.css','text/css'],'/installer.js':['../web/installer.js','text/javascript'],'/install':['../web/install.html','text/html'],'/install.js':['../web/install.js','text/javascript'],'/inventory.js':['../web/inventory.js','text/javascript'],'/inventory.css':['../web/inventory.css','text/css'],'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/devices.js':['../web/devices.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/devices.css':['../web/devices.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
+      const assets={'/quotations.js':['../web/quotations.js','text/javascript'],'/quotations.css':['../web/quotations.css','text/css'],'/quotation-report':['../web/quotation-report.html','text/html'],'/quotation-report.js':['../web/quotation-report.js','text/javascript'],'/remote':['../web/remote.html','text/html'],'/remote.js':['../web/remote.js','text/javascript'],'/remote.css':['../web/remote.css','text/css'],'/report':['../web/report.html','text/html'],'/report.js':['../web/report.js','text/javascript'],'/report.css':['../web/report.css','text/css'],'/installer.js':['../web/installer.js','text/javascript'],'/install':['../web/install.html','text/html'],'/install.js':['../web/install.js','text/javascript'],'/inventory.js':['../web/inventory.js','text/javascript'],'/inventory.css':['../web/inventory.css','text/css'],'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/devices.js':['../web/devices.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/devices.css':['../web/devices.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
       if(method!=='GET' || !assets[path])return send(404,{error:'Não encontrado.'});
       const [file,type]=assets[path]; try{const data=await readFile(new URL(file,import.meta.url));res.writeHead(200,{'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')});res.end(data);}catch{return send(404,{error:'Recurso ausente; instale dependências para habilitar mapa.'});}
     }catch(e){
+      if(e.status===409)return send(409,{error:e.message});
       if(e.code==='23505' || e.message==='duplicate')return send(409,{error:e.constraint?.includes('app_users')?'E-mail já cadastrado.':e.constraint==='devices_name'?'Nome já cadastrado. Escolha outro ou deixe automático.':'Patrimônio já cadastrado.'});
       if(e.message==='body')return send(413,{error:'Corpo muito grande.'});
       if(!e.code && !e.stack?.includes('node_modules'))return send(400,{error:e.message});
