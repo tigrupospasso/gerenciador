@@ -46,3 +46,15 @@ O publicador considera apenas os logs desde o inicio atual do container quick-tu
 A tela de atendimento permite alternar entre Mais fluido (padrao), Equilibrado e Mais nitido durante a sessao. Mais fluido solicita menor qualidade JPEG para reduzir o volume de imagem, quando o codificador negociado oferece esse recurso. A compressao permanece no nivel moderado para evitar elevar desnecessariamente o uso de CPU. O efeito deve ser comparado no PC real; nao elimina latencia de rede ou sobrecarga de captura.
 
 A alteracao e do portal: execute PUBLICAR-TESTE-GRATIS.cmd para recompilar a aplicacao e depois recarregue a tela de atendimento. Nao e necessario reinstalar o agente para usar esse seletor. Aguarde terminar qualquer atendimento antes de atualizar, pois o build reinicia a aplicacao e encerra sessoes em andamento.
+
+## Hub e cotações (0.13.0)
+
+Depois do login, o portal abre o Hub. Escolha Gestão de equipamentos ou Cotações; o botão Hub retorna à tela inicial. A conta e as permissões existentes são preservadas.
+
+Em Cotações, clique em Nova cotação, informe título e observações e adicione links HTTPS dos produtos com suas quantidades. O portal tenta ler nome e preço em BRL dos dados públicos da loja. Não executa scripts nem contorna CAPTCHA, login ou bloqueios. Se não conseguir confirmar o preço, o item fica pendente e permite edição manual. Ao consultar novamente, uma falha preserva o último preço salvo e indica que ele está antigo.
+
+Cada linha tem frete total próprio, não multiplicado pela quantidade. Totais com preços pendentes são apresentados como parciais. Atualizar preços consulta os itens em lotes; a atualização automática opcional acontece a cada 15 minutos somente enquanto a tela estiver aberta e visível. A loja pode mostrar condições diferentes para PIX, parcelamento ou variantes: confirme na página antes da compra.
+
+Baixar Excel gera um arquivo .xlsx com fórmulas, valores de referência, links e datas. Imprimir / PDF abre o relatório: escolha Salvar como PDF na impressão do navegador. Usuários Consulta visualizam e exportam; Administradores criam e alteram as cotações. A nova tabela ti_quotations é criada automaticamente no PostgreSQL, sem apagar tabelas ou equipamentos existentes.
+
+A atualização é do portal e não exige reinstalar agentes. Para aplicar no Docker, use PUBLICAR-TESTE-GRATIS.cmd após encerrar atendimentos remotos. O iniciador faz backup antes do build. O projeto continua na pasta atual.
