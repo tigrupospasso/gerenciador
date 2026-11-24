@@ -40,10 +40,10 @@ test('authenticated quotation API exports a genuine XLSX, enforces roles and kee
  const call=(path,method='GET',body)=>fetch(root+path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});
  assert.equal((await fetch(root+'/api/quotations')).status,401);
  assert.equal((await fetch(root+'/api/quotations',{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:'{}'})).status,403);
- let response=await call('/api/quotations','POST',{title:'Cotação de teste',notes:'Equipe TI'});assert.equal(response.status,201);let q=await response.json();
+ let response=await call('/api/quotations','POST',{title:'Cotação de teste',notes:'Equipe TI',ticketNumber:'001392'});assert.equal(response.status,201);let q=await response.json();assert.equal(q.ticketNumber,'001392');
  response=await call('/api/quotations/'+q.id+'/items','POST',{revision:q.revision,url:'https://example.com/product',quantity:2});assert.equal(response.status,200);q=await response.json();assert.equal(q.totals.totalCents,24690);
  response=await call('/api/quotations/'+q.id+'/excel');assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/spreadsheetml/);
- const bytes=Buffer.from(await response.arrayBuffer());assert.equal(bytes.subarray(0,2).toString(),'PK');const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(bytes);const sheet=workbook.getWorksheet('Cotação');assert.equal(sheet.getCell('A6').value,'=HYPERLINK("bad")');assert.equal(sheet.getCell('F6').value.result,246.9);assert.equal(sheet.getCell('F7').value.result,246.9);
+ const bytes=Buffer.from(await response.arrayBuffer());assert.equal(bytes.subarray(0,2).toString(),'PK');const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(bytes);const sheet=workbook.getWorksheet('Cotação');assert.equal(sheet.getCell('A6').value,'=HYPERLINK("bad")');assert.equal(sheet.getCell('F6').value.result,246.9);assert.equal(sheet.getCell('F7').value.result,246.9);assert.equal(sheet.columnCount,6);assert.equal(sheet.getImages().length,1);assert.match(sheet.getCell('A3').value,/#001392/);assert.deepEqual(sheet.getRow(5).values.slice(1),['Produto','Fornecedor','Quantidade','Valor unitário','Frete','Total']);for(const row of sheet.getRows(1,sheet.rowCount))row.eachCell(c=>{assert.notEqual(c.type,ExcelJS.ValueType.Hyperlink);assert.doesNotMatch(String(c.text),/Última consulta|Link da loja|Condições|moeda BRL/);});
  response=await call('/api/users','POST',{name:'Consulta',email:'viewer@example.test',role:'viewer',active:true,password:'viewerpass'});assert.equal(response.status,201);
  const v=await fetch(root+'/api/login',{method:'POST',headers:{Origin:config.origin,'Content-Type':'application/json'},body:JSON.stringify({email:'viewer@example.test',password:'viewerpass'})});const vc=v.headers.get('set-cookie').split(';')[0],vs=(await v.json()).csrf;
  assert.equal((await fetch(root+'/api/quotations',{headers:{Cookie:vc}})).status,200);
@@ -69,4 +69,8 @@ if(process.env.TEST_DATABASE_URL)test('PostgreSQL persists quotations and serial
  const reopened=new Quotations({pool},fixture);await reopened.init();assert.equal((await reopened.get(q.id)).totals.totalCents,3750);
  const writes=await Promise.allSettled([quotes.update(q.id,{title:'A',revision:q.revision}),reopened.update(q.id,{title:'B',revision:q.revision})]);assert.equal(writes.filter(r=>r.status==='fulfilled').length,1);assert.equal(writes.find(r=>r.status==='rejected').reason.status,409);
  q=await reopened.get(q.id);assert.equal(await reopened.remove(q.id,q.revision),true);assert.equal(await reopened.get(q.id),null);
+});
+
+test('ticket numbers remain optional, retain leading zeros and survive edits',async()=>{
+ const quotes=new Quotations(new MemoryStore());let q=await quotes.create({title:'Legada'},{name:'TI'});assert.equal(q.ticketNumber,'');q=await quotes.update(q.id,{title:q.title,revision:q.revision,ticketNumber:'#000109'});assert.equal(q.ticketNumber,'000109');q=await quotes.update(q.id,{title:'Renomeada',revision:q.revision});assert.equal(q.ticketNumber,'000109');await assert.rejects(quotes.update(q.id,{title:q.title,revision:q.revision,ticketNumber:'abc'}),/números/);q=await quotes.update(q.id,{title:q.title,revision:q.revision,ticketNumber:''});assert.equal(q.ticketNumber,'');
 });

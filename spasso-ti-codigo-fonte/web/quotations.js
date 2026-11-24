@@ -6,7 +6,7 @@ const qstatus=i=>i.priceCents===null?'Preço pendente':i.lookupStatus!=='availab
 function showModule(name){
  for(const [key,id]of Object.entries({hub:'hub-page',equipment:'dashboard',quotes:'quotations-page',users:'users-page'}))qsel('#'+id).hidden=key!==name;
  for(const [key,id]of Object.entries({hub:'hub-nav',equipment:'equipment-nav',quotes:'quotations-nav',users:'users-nav'}))qsel('#'+id).classList.toggle('nav-active',key===name);
- message('');if(name==='equipment')map?.invalidateSize();
+ qsel('#settings-menu').open=false;message('');if(name==='equipment')map?.invalidateSize();
 }
 function quoteError(error){qsel('#quote-message').textContent=error.message??error;}
 function moneyInput(value){if(value.trim()==='')return null;const n=Number(value.replace(',','.'));if(!Number.isFinite(n)||n<0)throw Error('Informe um preço válido.');return Math.round(n*100);}
@@ -29,10 +29,10 @@ function renderQuoteList(){
 async function acceptQuote(result,generation){if(generation!==quoteGeneration)return;currentQuote=result;await loadQuotations();if(generation===quoteGeneration)renderQuote();}
 function renderQuote(){
  const q=currentQuote;qsel('#quote-empty-state').hidden=!!q;qsel('#quote-content').hidden=!q;renderQuoteList();setQuoteControls();if(!q)return;
- qsel('#quote-title').textContent=q.title;qsel('#quote-notes').textContent=q.notes||'Sem observações adicionais.';
+ qsel('#quote-title').textContent=q.title;qsel('#quote-notes').textContent=q.notes||'';qsel('#quote-notes').hidden=!q.notes;qsel('#quote-ticket').textContent=q.ticketNumber?'Chamado #'+q.ticketNumber:'';qsel('#quote-ticket').hidden=!q.ticketNumber;
  qsel('#quote-updated').textContent='Atualizada em '+qdate(q.updatedAt)+' · '+q.items.length+' itens';
  qsel('#quote-total').textContent=brl(q.totals.totalCents);qsel('#quote-total-label').textContent=q.totals.missingPrices?'Total parcial':'Total da cotação';
- qsel('#quote-missing').textContent=q.totals.missingPrices?q.totals.missingPrices+' item(ns) sem preço. O total ainda está incompleto.':'Todos os itens têm preço informado. Confira as condições na loja.';
+ qsel('#quote-missing').textContent=q.totals.missingPrices?q.totals.missingPrices+' item(ns) sem preço. O total ainda está incompleto.':'';qsel('#quote-missing').hidden=!q.totals.missingPrices;
  qsel('#quote-subtotal').textContent=brl(q.totals.subtotalCents);qsel('#quote-freight').textContent=brl(q.totals.freightCents);
  qsel('#quote-excel').href='/api/quotations/'+q.id+'/excel';qsel('#quote-pdf').href='/quotation-report?id='+q.id;
  const body=qsel('#quote-items');body.replaceChildren();
@@ -52,7 +52,7 @@ function renderQuote(){
 }
 async function openQuotations(){showModule('quotes');qsel('#quote-message').textContent='';await quotationTask(async()=>{await loadQuotations();renderQuote();});}
 function openQuoteMeta(create=false){
- const form=qsel('#quote-meta-form');form.reset();form.elements.title.value=create?'':currentQuote.title;form.elements.notes.value=create?'':currentQuote.notes;form.dataset.create=String(create);form.dataset.revision=currentQuote?.revision??'';qsel('#quote-meta-title').textContent=create?'Nova cotação':'Editar cotação';qsel('#quote-meta-error').textContent='';qsel('#quote-meta-dialog').showModal();
+ const form=qsel('#quote-meta-form');form.reset();form.elements.title.value=create?'':currentQuote.title;form.elements.notes.value=create?'':currentQuote.notes;form.elements.ticketNumber.value=create?'':currentQuote.ticketNumber??'';form.dataset.create=String(create);form.dataset.revision=currentQuote?.revision??'';qsel('#quote-meta-title').textContent=create?'Nova cotação':'Editar cotação';qsel('#quote-meta-error').textContent='';qsel('#quote-meta-dialog').showModal();
 }
 function openQuoteItem(i){const f=qsel('#quote-item-form');f.reset();f.dataset.item=i.id;f.dataset.revision=currentQuote.revision;for(const key of ['name','supplier','url','quantity','notes'])f.elements[key].value=i[key]??'';f.elements.price.value=i.priceCents===null?'':(i.priceCents/100).toFixed(2);f.elements.freight.value=(i.freightCents/100).toFixed(2);qsel('#quote-item-error').textContent='';qsel('#quote-item-dialog').showModal();}
 async function refreshQuotePrices(ids=currentQuote?.items.map(i=>i.id)){
@@ -61,16 +61,20 @@ async function refreshQuotePrices(ids=currentQuote?.items.map(i=>i.id)){
  await loadQuotations();renderQuote();qsel('#quote-message').textContent='Consulta concluída. Lojas indisponíveis mantêm o último preço salvo, identificado na tabela.';
  });
 }
+qsel('#brand-home').onclick=event=>{if(me){event.preventDefault();showModule('hub');}};
+qsel('#own-password').onclick=()=>{qsel('#settings-menu').open=false;openPassword();};
+document.addEventListener('click',event=>{if(!qsel('#settings-menu').contains(event.target))qsel('#settings-menu').open=false;});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')qsel('#settings-menu').open=false;});
 qsel('#hub-nav').onclick=()=>showModule('hub');qsel('#equipment-nav').onclick=()=>showModule('equipment');qsel('#quotations-nav').onclick=openQuotations;
 qsel('#users-nav').onclick=async()=>{try{await loadUsers();showModule('users');}catch(e){message(e.message);}};
 qsel('#hub-equipment').onclick=()=>showModule('equipment');qsel('#hub-quotes').onclick=openQuotations;
 qsel('#new-quote').onclick=()=>openQuoteMeta(true);qsel('#quote-edit-meta').onclick=()=>openQuoteMeta();qsel('#quote-search').oninput=renderQuoteList;
 qsel('#quote-refresh').onclick=()=>refreshQuotePrices();
 for(const id of ['quote-meta','quote-item'])qsel('#'+id+'-cancel').onclick=()=>qsel('#'+id+'-dialog').close();
-qsel('#quote-meta-form').onsubmit=async event=>{event.preventDefault();const form=event.target;const button=form.querySelector('button');button.disabled=true;try{const b={title:form.elements.title.value,notes:form.elements.notes.value,revision:Number(form.dataset.revision)};const result=await api(form.dataset.create==='true'?'/quotations':'/quotations/'+currentQuote.id,'POST',b);qsel('#quote-meta-dialog').close();await acceptQuote(result,quoteGeneration);}catch(e){qsel('#quote-meta-error').textContent=e.message;}finally{button.disabled=false;}};
+qsel('#quote-meta-form').onsubmit=async event=>{event.preventDefault();const form=event.target;const button=form.querySelector('button');button.disabled=true;try{const b={title:form.elements.title.value,notes:form.elements.notes.value,ticketNumber:form.elements.ticketNumber.value,revision:Number(form.dataset.revision)};const result=await api(form.dataset.create==='true'?'/quotations':'/quotations/'+currentQuote.id,'POST',b);qsel('#quote-meta-dialog').close();await acceptQuote(result,quoteGeneration);}catch(e){qsel('#quote-meta-error').textContent=e.message;}finally{button.disabled=false;}};
 qsel('#quote-add-form').onsubmit=async event=>{event.preventDefault();const form=event.target;await quotationTask(async g=>{qsel('#quote-message').textContent='Consultando o produto na loja…';const result=await api('/quotations/'+currentQuote.id+'/items','POST',{revision:currentQuote.revision,url:form.elements.url.value,quantity:Number(form.elements.quantity.value)});if(g!==quoteGeneration)return;form.reset();form.elements.quantity.value=1;await acceptQuote(result,g);qsel('#quote-message').textContent='Item adicionado. Se o preço estiver pendente, use Editar para informar o valor.';});};
 qsel('#quote-item-form').onsubmit=async event=>{event.preventDefault();const f=event.target,button=f.querySelector('button');button.disabled=true;try{const b=Object.fromEntries(new FormData(f));b.quantity=Number(b.quantity);b.priceCents=moneyInput(b.price);b.freightCents=moneyInput(b.freight)??0;b.revision=Number(f.dataset.revision);const result=await api('/quotations/'+currentQuote.id+'/items/'+f.dataset.item,'POST',b);qsel('#quote-item-dialog').close();await acceptQuote(result,quoteGeneration);}catch(e){qsel('#quote-item-error').textContent=e.message;}finally{button.disabled=false;}};
-qsel('#quote-delete').onclick=()=>{if(confirm('Excluir esta cotação e seus itens?'))quotationTask(async()=>{await api('/quotations/'+currentQuote.id,'DELETE',{revision:currentQuote.revision});currentQuote=null;await loadQuotations();renderQuote();});};
+qsel('#quote-delete').onclick=()=>{if(confirm('Excluir a cotação “'+currentQuote.title+'” e todos os seus itens? Esta ação não pode ser desfeita.'))quotationTask(async()=>{await api('/quotations/'+currentQuote.id,'DELETE',{revision:currentQuote.revision});currentQuote=null;await loadQuotations();renderQuote();});};
 document.addEventListener('spasso:entered',()=>{showModule('hub');setQuoteControls();});
 document.addEventListener('spasso:logout',()=>{quoteGeneration++;currentQuote=null;quoteList=[];qsel('#hub-page').hidden=true;qsel('#quotations-page').hidden=true;qsel('#quote-auto').checked=false;qsel('#quote-items').replaceChildren();qsel('#quote-list').replaceChildren();});
 setInterval(()=>{if(me?.role==='admin'&&!document.hidden&&!qsel('#quotations-page').hidden&&qsel('#quote-auto').checked&&!quoteBusy&&!qsel('#quote-item-dialog').open&&!qsel('#quote-meta-dialog').open&&currentQuote?.items.length)void refreshQuotePrices();},15*60000);
