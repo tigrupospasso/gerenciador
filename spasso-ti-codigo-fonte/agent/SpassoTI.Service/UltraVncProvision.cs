@@ -7,9 +7,9 @@ namespace SpassoTI.Service;
 internal static class UltraVncProvision
 {
  internal static string Stage {get;set;}="service_failed";
- internal static async Task Apply(string password,CancellationToken ct){
+ internal static async Task Apply(string password,bool internet,CancellationToken ct){
   Stage="service_conflict";UltraVnc.ValidateService();Stage="download_failed";await UltraVnc.EnsureFiles(ct);Stage="service_failed";
-  var desired=UltraVnc.Configuration(password);var path=Path.Combine(UltraVnc.Folder,"ultravnc.ini");
+  var desired=UltraVnc.Configuration(password,internet);var path=Path.Combine(UltraVnc.Folder,"ultravnc.ini");
   using var service=new ServiceController("uvnc_service");bool exists;try{_=service.Status;exists=true;}catch(InvalidOperationException){exists=false;}
   var changed=!File.Exists(path)||await File.ReadAllTextAsync(path,ct)!=desired;
   if(changed){
@@ -19,16 +19,16 @@ internal static class UltraVncProvision
   UltraVnc.Protect(path);
   if(!exists){await UltraVnc.Run(UltraVnc.Server,new[]{"-install"},ct);service.Refresh();}
   var firewallMarker=Path.Combine(MachineConfig.DataFolder,"ultravnc-firewall-v1");
-  if(changed||!exists||!File.Exists(firewallMarker)){
+  if(changed||!exists||!File.Exists(firewallMarker)||await File.ReadAllTextAsync(firewallMarker,ct)!=(internet?"internet":"lan")){
    Stage="firewall_failed";var netsh=Path.Combine(Environment.SystemDirectory,"netsh.exe");
    try{await UltraVnc.Run(netsh,new[]{"advfirewall","firewall","delete","rule","name=Spasso TI - UltraVNC LAN"},ct);}catch(IOException){ /* No previous rule is normal on first installation; add below remains mandatory. */ }
-   await UltraVnc.Run(netsh,new[]{"advfirewall","firewall","add","rule","name=Spasso TI - UltraVNC LAN","dir=in","action=allow","program="+UltraVnc.Server,"protocol=TCP","localport=5900","remoteip=LocalSubnet","profile=domain,private","edge=no","enable=yes"},ct);
+   if(!internet)await UltraVnc.Run(netsh,new[]{"advfirewall","firewall","add","rule","name=Spasso TI - UltraVNC LAN","dir=in","action=allow","program="+UltraVnc.Server,"protocol=TCP","localport=5900","remoteip=LocalSubnet","profile=domain,private","edge=no","enable=yes"},ct);
    await UltraVnc.Run(Path.Combine(Environment.SystemDirectory,"sc.exe"),new[]{"config","uvnc_service","start=","auto"},ct);
    await UltraVnc.Run(Path.Combine(Environment.SystemDirectory,"sc.exe"),new[]{"sdset","uvnc_service","D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWLORC;;;AU)"},ct);
-   await File.WriteAllTextAsync(firewallMarker,"1",ct);
+   await File.WriteAllTextAsync(firewallMarker,internet?"internet":"lan",ct);
   }
   Stage="service_failed";service.Refresh();if(service.Status!=ServiceControllerStatus.Running){service.Start();service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(30));}
-  for(var i=0;i<15;i++){if(IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p=>p.Port==5900)){Stage="encryption_failed";await UltraVnc.VerifyEncryption(5900,ct);Stage="legacy_migration_failed";await DisableManagedLegacy(ct);return;}await Task.Delay(1000,ct);}
+  for(var i=0;i<15;i++){if(IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p=>p.Port==5900)){Stage="encryption_failed";if(internet&&IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p=>p.Port==5900&&!System.Net.IPAddress.IsLoopback(p.Address)))throw new IOException("O servico local nao ficou restrito ao loopback.");await UltraVnc.VerifyEncryption(5900,ct,internet);Stage="legacy_migration_failed";await DisableManagedLegacy(ct);return;}await Task.Delay(1000,ct);}
   throw new IOException("O serviço UltraVNC não abriu a porta configurada.");
  }
  internal static void StopOwned(){try{UltraVnc.ValidateService();using var s=new ServiceController("uvnc_service");if(s.Status!=ServiceControllerStatus.Stopped)s.Stop();}catch(InvalidOperationException){} }

@@ -24,7 +24,7 @@ public sealed class MonitorEngine
     {
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
         using var receiving = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var receiver = ReceiveAsync(receiving.Token);Task? remoteTask=null;
+        var receiver = ReceiveAsync(receiving.Token);Task? remoteTask=null;var internetRemote=testMode?Task.CompletedTask:InternetRemote.Run(config,receiving.Token);
         try {
             while (!ct.IsCancellationRequested) {
                 if (receiver.IsFaulted) await receiver;
@@ -47,7 +47,7 @@ public sealed class MonitorEngine
                 await signal.WaitAsync(TimeSpan.FromSeconds(config.IntervalSeconds), ct);
             }
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        finally { if(remoteTask!=null)try{await remoteTask;}catch{}receiving.Cancel(); try { await receiver; } catch (OperationCanceledException) { } }
+        finally { receiving.Cancel();try{await internetRemote;}catch{}if(remoteTask!=null)try{await remoteTask;}catch{}receiving.Cancel(); try { await receiver; } catch (OperationCanceledException) { } }
     }
     private NamedPipeServerStream NewPipe()
     {

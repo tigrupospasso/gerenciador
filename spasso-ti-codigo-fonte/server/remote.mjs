@@ -1,7 +1,7 @@
 function host(value){if(typeof value!=='string'||value.length>253||!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?$/i.test(value)||value.includes('..'))throw Error('Informe IP ou nome DNS, com porta opcional.');const port=value.includes(':')?Number(value.split(':')[1]):null;if(port!==null&&(port<1||port>65535))throw Error('Porta inválida.');return value;}
 export function remoteSettings(body){
  if(typeof body?.enabled!=='boolean')throw Error('Configuração remota inválida.');
- if(body.provider==='ultravnc'){if(!body.enabled)return {enabled:false,provider:'ultravnc',scope:'lan',unattended:true,port:5900};if(body.scope&&body.scope!=='lan')throw Error('UltraVNC disponível apenas na rede interna nesta versão.');return {enabled:true,provider:'ultravnc',scope:'lan',unattended:true,port:5900};}
+ if(body.provider==='ultravnc'){const scope=body.scope??'lan';if(!['lan','internet'].includes(scope))throw Error('Rede inválida.');return {enabled:body.enabled,provider:'ultravnc',scope,unattended:true,port:5900};}
  if(!body.enabled)return {enabled:false,server:'',relay:'',key:'',scope:'lan'};
  const key=String(body.key??'').trim();if(!/^[A-Za-z0-9+/]{43}=$/.test(key))throw Error('Use a chave pública id_ed25519.pub do servidor RustDesk.');
  if(!['lan','internet'].includes(body.scope??'lan'))throw Error('Rede inválida.');
@@ -9,7 +9,7 @@ export function remoteSettings(body){
  return {...(body.unattended?{unattended:true}:{}),enabled:true,server:host(body.server?.trim()),relay:body.relay?.trim()?host(body.relay.trim()):'',key,scope:body.scope??'lan'};
 }
 export class RemoteSettings{
- constructor(store){this.store=store;this.value={enabled:false,server:'',relay:'',key:'',scope:'lan'};}
+ constructor(store,defaults){this.store=store;this.value=defaults?remoteSettings(defaults):{enabled:false,server:'',relay:'',key:'',scope:'lan'};}
  async get(){if(this.store.pool){const r=await this.store.pool.query("SELECT value FROM app_settings WHERE key='rustdesk'");return r.rows[0]?.value??this.value;}return this.value;}
  async set(body){const value=remoteSettings(body);if(this.store.pool)await this.store.pool.query("INSERT INTO app_settings(key,value) VALUES('rustdesk',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",[value]);this.value=value;return value;}
 }

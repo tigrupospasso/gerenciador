@@ -1,3 +1,6 @@
+import {Quotations} from './quotations.mjs';
+import {quotationWorkbook} from './quotation-export.mjs';
+import {RemoteRelay} from './remote-relay.mjs';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -20,8 +23,18 @@ export async function createApp(config, store) {
   const users=store.users??(store.pool?new PgUsers(store.pool):new MemoryUsers());store.users=users;
   await users.init();await users.bootstrap(config.email,config.password);
   const deviceManager=store.deviceManager??new DeviceManager(store);store.deviceManager=deviceManager;await deviceManager.init();
-  const remote=new RemoteSettings(store);
+  const quotations=new Quotations(store,config.productLookup);await quotations.init();
+  const remote=new RemoteSettings(store,config.remoteDefault);
   const remoteAccess=new RemoteAccessVault(store,config.remoteAccessKey);await remoteAccess.init();
+  const relay=new RemoteRelay(async info=>{
+    const active=sessions.get(info.sessionKey),u=await users.byId(info.userId),p=await remote.get();
+    if(!active||active.expires<Date.now()||!u?.active||u.role!=='admin'||u.version!==info.version||!p.enabled||!p.unattended||p.provider!=='ultravnc'||p.scope!=='internet')return false;
+    if(info.deviceTokenHash){const d=await store.connection(info.deviceTokenHash);if(d?.id!==info.deviceId)return false;}
+    return remoteAccess.approved(info.deviceId,p,info.revision);
+  },{...config.relayOptions,browserAuthorize:async(req,info)=>{
+    if(req.headers.origin!==config.origin)return false;const cookie=(req.headers.cookie??'').split(';').map(s=>s.trim()).find(s=>s.startsWith('assettrack='))?.slice(11);
+    return !!cookie&&hash(cookie)===info.sessionKey;
+  }});
   const enrollments=new Enrollments(store,deviceManager);await enrollments.init();
   const support=new SupportRequests(store);await support.init();
   function limit(key,max) {
@@ -31,7 +44,7 @@ export async function createApp(config, store) {
   const server=http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
     res.setHeader('Cache-Control','no-store');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' ${new URL(config.origin).origin.replace(/^http/,'ws')}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
     const send=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body));};
     try {
       const path=new URL(req.url,'http://local').pathname, method=req.method;
@@ -45,6 +58,7 @@ export async function createApp(config, store) {
         if(path==='/api/install/download' && method==='POST'){
           if(!limit('download:'+req.socket.remoteAddress,6))return send(429,{error:'Aguarde um minuto.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{error:'Link inválido, expirado ou já utilizado.'});
+          if(config.installerEnabled===false)return send(503,{error:'Servidor em modo local. Configure um endereco HTTPS externo antes de instalar agentes.'});
           let binary;try{binary=await readFile(new URL('../downloads/SpassoTI.Setup.exe',import.meta.url));}catch{return send(503,{error:'O instalador desta versão ainda não foi publicado pelo administrador.'});}
           res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="SpassoTI-'+b.code+'.exe"'});res.end(binary);return;
         }
@@ -56,7 +70,16 @@ export async function createApp(config, store) {
           const u=await users.byId(t.userId);if(!u?.active||u.role!=='admin'||u.version!==t.version)return send(403,{error:'Acesso administrativo alterado.'});
           const d=(await store.list()).find(d=>d.id===t.deviceId),p=await remote.get();if(!d||!publicDevice(d,config.onlineSeconds).online||!p.enabled||!p.unattended||p.provider!=='ultravnc')return send(409,{error:'Equipamento indisponível.'});
           const value=await remoteAccess.session(d.id,u.id,p,d);if(!value||value.revision!==t.revision)return send(409,{error:'A credencial foi alterada. Clique novamente em Conectar.'});
-          console.info('audit: ultravnc ticket redeemed',u.id,d.id);return send(200,{...value,name:d.name});
+          const still=await users.byId(t.userId);if(!still?.active||still.role!=='admin'||still.version!==t.version||!sessions.has(t.sessionKey))return send(403,{error:'Acesso administrativo alterado.'});
+          let tunnel;if(value.transport==='relay')tunnel=await relay.create({deviceId:d.id,userId:u.id,version:t.version,sessionKey:t.sessionKey,revision:t.revision});
+          console.info('audit: ultravnc ticket redeemed',u.id,d.id);return send(200,{...value,name:d.name,...(tunnel?{tunnel}:{})});
+        }
+        if(path==='/api/agent/remote-tunnels'&&method==='GET'){
+          const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
+          const tokenHash=hash(auth.slice(7)),d=await store.connection(tokenHash);if(!d)return send(401,{error:'Credencial revogada.'});
+          const p=await remote.get();if(!p.enabled||p.provider!=='ultravnc'||p.scope!=='internet')return send(200,{enabled:false,tunnels:[]});
+          if(req.headers['x-spasso-agent-version']!=='0.12.0')return send(409,{error:'Atualize o agente para acesso pela internet.'});
+          const abort=new AbortController();res.once('close',()=>abort.abort());const jobs=await relay.poll(d.id,tokenHash,abort.signal);if(!res.destroyed)return send(200,{enabled:true,tunnels:jobs});return;
         }
         if(path==='/api/agent/remote-config' && method==='GET'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth)||!await store.connection(hash(auth.slice(7))))return send(401,{error:'Credencial inválida.'});
@@ -66,10 +89,11 @@ export async function createApp(config, store) {
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});const d=await store.connection(hash(auth.slice(7)));if(!d)return send(401,{error:'Credencial revogada.'});
           const policy=await remote.get();if(!policy.enabled||!policy.unattended)return send(200,{enabled:false,provider:policy.provider??'rustdesk'});if(!remoteAccess.available)return send(503,{error:'Chave de proteção do acesso remoto não configurada.'});
           if(policy.provider==='ultravnc'&&req.headers['x-spasso-remote-provider']!=='ultravnc')return send(200,{enabled:false});
+          if(policy.provider==='ultravnc'&&policy.scope==='internet'&&req.headers['x-spasso-agent-version']!=='0.12.0')return send(200,{enabled:false,provider:'ultravnc'});
           if(path.endsWith('/provision'))return send(200,await remoteAccess.provision(d.id,policy));
-          const b=await body();if(path.endsWith('/confirm')&&(b.provider==='ultravnc')!==(policy.provider==='ultravnc'))return send(409,{error:'Provedor remoto alterado.'});const ok=path.endsWith('/confirm')?await remoteAccess.confirm(d.id,b):await remoteAccess.failure(d.id,b);return ok?send(200,{ok:true}):send(409,{error:'Configuração de acesso substituída. Tente novamente.'});
+          const b=await body();if(path.endsWith('/confirm')&&((b.provider==='ultravnc')!==(policy.provider==='ultravnc')||(policy.provider==='ultravnc'&&policy.scope==='internet'&&b.transport!=='relay')))return send(409,{error:'Provedor remoto alterado.'});const ok=path.endsWith('/confirm')?await remoteAccess.confirm(d.id,b):await remoteAccess.failure(d.id,b);return ok?send(200,{ok:true}):send(409,{error:'Configuração de acesso substituída. Tente novamente.'});
         }
-        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.11.0',ultravnc:true,rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
+        if(path==='/api/agent/capabilities' && method==='GET')return send(200,{version:'0.7',build:'0.13.1',internetRemote:true,ultravnc:true,rustdesk:true,unattended:true,freshEnrollmentWithStaleConfig:true,installerRecovery:true,locationSources:true,backgroundHeartbeat:true,hardware:true,quickAssist:true});
         if(path==='/api/agent/reinstall' && method==='POST'){
           const auth=req.headers.authorization??'';if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return send(401,{error:'Credencial inválida.'});
           const b=await body();if(!await enrollments.inspect(b.code))return send(401,{code:'install_link_invalid',error:'O link expirou ou já foi utilizado. Gere um novo link.'});const d=await enrollments.reinstall(b.code,hash(auth.slice(7)));if(!d)return send(409,{code:'existing_binding_invalid',error:'A credencial antiga não é mais aceita. Use Atualizar agente no equipamento do portal.'});
@@ -106,12 +130,43 @@ export async function createApp(config, store) {
         const currentUser=await users.byId(session.userId);
         if(!currentUser?.active || currentUser.version!==session.version){sessions.delete(hash(cookie));return send(401,{error:'Acesso alterado. Faça login novamente.'});}
         if(method!=='GET' && req.headers['x-csrf-token']!==session.csrf)return send(403,{error:'Sessão inválida.'});
-        if(path==='/api/session' && method==='GET')return send(200,{csrf:session.csrf,email:currentUser.email,user:publicUser(currentUser),store:config.store});
-        if(path==='/api/logout' && method==='POST'){sessions.delete(hash(cookie));res.setHeader('Set-Cookie','assettrack=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}
+        if(path==='/api/session' && method==='GET')return send(200,{csrf:session.csrf,email:currentUser.email,user:publicUser(currentUser),installerReady:config.installerEnabled!==false,store:config.store});
+        if(path==='/api/logout' && method==='POST'){sessions.delete(hash(cookie));relay.revokeSession(hash(cookie));res.setHeader('Set-Cookie','assettrack=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}
         if(path==='/api/me/password' && method==='POST'){
           const b=await body();if(!verify(currentUser,b.currentPassword))return send(400,{error:'Senha atual incorreta.'});
           await users.password(currentUser.id,credentials(b.password),currentUser.version);await remoteAccess.revokeUser(currentUser.id);
           console.info('audit: own password changed',currentUser.id);return send(200,{ok:true,relogin:true});
+        }
+        if(path==='/api/quotations'){
+          if(method==='GET')return send(200,await quotations.list());
+          if(currentUser.role!=='admin')return send(403,{error:'Somente administradores podem alterar cotações.'});
+          if(method==='POST')return send(201,await quotations.create(await body(),currentUser));
+          return send(405,{error:'Método inválido.'});
+        }
+        const qm=path.match(/^\/api\/quotations\/([a-f0-9-]{36})(?:\/(items|refresh|excel)(?:\/([a-f0-9-]{36}))?)?$/);
+        if(qm){
+          const [,id,action,itemId]=qm;
+          if(method==='GET'&&(!action||action==='excel')){
+            const q=await quotations.get(id);if(!q)return send(404,{error:'Cotação não encontrada.'});
+            if(action==='excel'){const data=await quotationWorkbook(q);res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="SpassoTI-Cotacao-'+id.slice(0,8)+'.xlsx"'});res.end(data);return;}
+            return send(200,q);
+          }
+          if(currentUser.role!=='admin')return send(403,{error:'Somente administradores podem alterar cotações.'});
+          if(!['POST','DELETE'].includes(method))return send(405,{error:'Método inválido.'});
+          const b=await body();let q;
+          if(!action&&method==='POST')q=await quotations.update(id,b);
+          else if(!action&&method==='DELETE'){const removed=await quotations.remove(id,b.revision);return removed?send(200,{ok:true}):send(404,{error:'Cotação não encontrada.'});}
+          else if(action==='items'&&!itemId&&method==='POST'){
+            if(!limit('quote-fetch:'+currentUser.id,20))return send(429,{error:'Aguarde um minuto antes de consultar mais lojas.'});
+            if(!await quotations.get(id))return send(404,{error:'Cotação não encontrada.'});q=await quotations.add(id,b);
+          }
+          else if(action==='items'&&itemId)q=method==='DELETE'?await quotations.removeItem(id,itemId,b):await quotations.editItem(id,itemId,b);
+          else if(action==='refresh'&&method==='POST'){
+            if(!limit('quote-refresh:'+currentUser.id,30))return send(429,{error:'Aguarde um minuto antes de atualizar mais preços.'});
+            q=await quotations.refresh(id,b);
+          }
+          else return send(405,{error:'Método inválido.'});
+          return q?send(200,q):send(404,{error:'Cotação não encontrada.'});
         }
         if(path==='/api/devices' && method==='GET')return send(200,(await store.list()).map(d=>publicDevice(d,config.onlineSeconds)));
         const addressMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/address$/);
@@ -123,23 +178,31 @@ export async function createApp(config, store) {
         if(currentUser.role!=='admin')return send(403,{error:'Este recurso exige perfil Administrador.'});
         if(path==='/api/settings/remote' && method==='GET')return send(200,await remote.get());
         if(path==='/api/settings/remote' && method==='POST'){const input=await body();if(input.unattended&&!remoteAccess.available)return send(503,{error:'Adicione REMOTE_ACCESS_KEY no ambiente do servidor antes de habilitar este modo.'});const value=await remote.set(input);console.info('audit: remote settings changed',currentUser.id);return send(200,value);}
-        const accessMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/(remote-access|remote-session|remote-access-rotate)$/);
+        const accessMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/(remote-access|remote-session|remote-access-rotate|remote-browser-session)$/);
         if(accessMatch){
           const d=(await store.list()).find(d=>d.id===accessMatch[1]);if(!d)return send(404,{error:'Equipamento não encontrado.'});
-          if(accessMatch[2]==='remote-access'&&method==='GET')return send(200,{...await remoteAccess.status(d.id,await remote.get()),agentVersion:d.hardware?.agentVersion??'',online:publicDevice(d,config.onlineSeconds).online,diagnostic:{state:d.hardware?.remoteAccessState??'',error:d.hardware?.remoteAccessError??''}});
+          if(accessMatch[2]==='remote-access'&&method==='GET'){const p=await remote.get(),status=await remoteAccess.status(d.id,p);return send(200,{...status,...(p.scope==='internet'?{transport:'relay',relayOnline:relay.ready(d.id)}:{}),agentVersion:d.hardware?.agentVersion??'',online:publicDevice(d,config.onlineSeconds).online,diagnostic:{state:d.hardware?.remoteAccessState??'',error:d.hardware?.remoteAccessError??''}});}
           if(method!=='POST')return send(405,{error:'Método inválido.'});
           const policy=await remote.get();if(!policy.enabled||!policy.unattended)return send(409,{error:'Acesso não supervisionado desativado.'});if(!remoteAccess.available)return send(503,{error:'Chave de proteção não configurada.'});
           if(accessMatch[2]==='remote-access-rotate'){await remoteAccess.rotate(d.id);console.info('audit: remote credential rotation queued',currentUser.id,d.id);return send(200,{state:'pending'});}
-          if(accessMatch[2]!=='remote-session')return send(405,{error:'Método inválido.'});
+          if(!['remote-session','remote-browser-session'].includes(accessMatch[2]))return send(405,{error:'Método inválido.'});
           if(!limit('remote-session:'+currentUser.id,15))return send(429,{error:'Aguarde antes de abrir outra conexão.'});
           if(!publicDevice(d,config.onlineSeconds).online)return send(409,{error:'Equipamento offline. Aguarde o próximo contato.'});
-          const value=await remoteAccess.session(d.id,currentUser.id,policy,d);if(!value)return send(409,{error:'O agente ainda não confirmou o acesso não supervisionado. Atualize o agente e aguarde o próximo contato.'});const still=await users.byId(currentUser.id);if(!still?.active||still.role!=='admin'||still.version!==session.version)return send(403,{error:'Acesso administrativo alterado. Faça login novamente.'});if(value.provider==='ultravnc'){
+          if(policy.scope==='internet'&&!relay.ready(d.id))return send(409,{error:'O agente ainda não está disponível para acesso pela internet. Atualize para 0.12.0 e aguarde.'});
+          const value=await remoteAccess.session(d.id,currentUser.id,policy,d);if(!value)return send(409,{error:'O agente ainda não confirmou o acesso não supervisionado. Atualize o agente e aguarde o próximo contato.'});const still=await users.byId(currentUser.id);if(!still?.active||still.role!=='admin'||still.version!==session.version)return send(403,{error:'Acesso administrativo alterado. Faça login novamente.'});if(accessMatch[2]==='remote-browser-session'){
+            if(value.transport!=='relay')return send(409,{error:'Selecione acesso pela internet para usar o atendimento no navegador.'});
+            const tunnel=await relay.create({deviceId:d.id,userId:currentUser.id,version:session.version,sessionKey:hash(cookie),revision:value.revision});
+            console.info('audit: browser remote requested',currentUser.id,d.id,tunnel.id);return send(200,{id:tunnel.id,password:value.password.slice(0,8),name:d.name});
+          }
+          if(value.provider==='ultravnc'){
             for(const [k,t]of remoteTickets)if(t.expires<Date.now())remoteTickets.delete(k);
             if(remoteTickets.size>=1000)return send(429,{error:'Muitas conexões pendentes.'});
             const ticket=token();remoteTickets.set(hash(ticket),{deviceId:d.id,userId:currentUser.id,version:session.version,sessionKey:hash(cookie),revision:value.revision,expires:Date.now()+45000});
             console.info('audit: ultravnc ticket issued',currentUser.id,d.id);return send(200,{uri:'spassoti://connect/'+ticket});
           }console.info('audit: unattended credential issued',currentUser.id,d.id);return send(200,value);
         }
+        const endRemote=path.match(/^\/api\/remote\/sessions\/([a-f0-9-]{36})\/end$/);
+        if(endRemote&&method==='POST'){const active=relay.sessions.get(endRemote[1]);if(active&&(active.userId!==currentUser.id||active.sessionKey!==hash(cookie)))return send(403,{error:'Conexão de outra sessão.'});relay.drop(endRemote[1]);return send(200,{ok:true});}
         const supportMatch=path.match(/^\/api\/devices\/([a-f0-9-]{36})\/support$/);
         if(supportMatch && method==='POST'){
           const d=(await store.list()).find(d=>d.id===supportMatch[1]);if(!d)return send(404,{error:'Equipamento não encontrado.'});
@@ -181,16 +244,21 @@ export async function createApp(config, store) {
         if(match && method==='POST'){const secret=token();if(!await store.rotate(match[1],hash(secret)))return send(404,{error:'Equipamento não encontrado.'});console.info('audit: token rotated',match[1]);return send(200,{token:secret});}
         return send(404,{error:'Rota não encontrada.'});
       }
-      const assets={'/report':['../web/report.html','text/html'],'/report.js':['../web/report.js','text/javascript'],'/report.css':['../web/report.css','text/css'],'/installer.js':['../web/installer.js','text/javascript'],'/install':['../web/install.html','text/html'],'/install.js':['../web/install.js','text/javascript'],'/inventory.js':['../web/inventory.js','text/javascript'],'/inventory.css':['../web/inventory.css','text/css'],'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/devices.js':['../web/devices.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/devices.css':['../web/devices.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
+      const novnc=path.match(/^\/vendor\/novnc\/((?:core|vendor)\/[a-zA-Z0-9_./-]+\.js)$/);
+      if(method==='GET'&&novnc&&!novnc[1].split('/').includes('..')){try{const data=await readFile(new URL('../node_modules/@novnc/novnc/'+novnc[1],import.meta.url));res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});res.end(data);return;}catch{return send(404,{error:'Recurso ausente.'});}}
+      const assets={'/quotations.js':['../web/quotations.js','text/javascript'],'/quotations.css':['../web/quotations.css','text/css'],'/quotation-report':['../web/quotation-report.html','text/html'],'/quotation-report.js':['../web/quotation-report.js','text/javascript'],'/remote':['../web/remote.html','text/html'],'/remote.js':['../web/remote.js','text/javascript'],'/remote.css':['../web/remote.css','text/css'],'/report':['../web/report.html','text/html'],'/report.js':['../web/report.js','text/javascript'],'/report.css':['../web/report.css','text/css'],'/installer.js':['../web/installer.js','text/javascript'],'/install':['../web/install.html','text/html'],'/install.js':['../web/install.js','text/javascript'],'/inventory.js':['../web/inventory.js','text/javascript'],'/inventory.css':['../web/inventory.css','text/css'],'/':['../web/index.html','text/html'],'/logo-spasso.png':['../web/logo-spasso.png','image/png'],'/app.js':['../web/app.js','text/javascript'],'/users.js':['../web/users.js','text/javascript'],'/devices.js':['../web/devices.js','text/javascript'],'/style.css':['../web/style.css','text/css'],'/users.css':['../web/users.css','text/css'],'/devices.css':['../web/devices.css','text/css'],'/vendor/leaflet.js':['../node_modules/leaflet/dist/leaflet.js','text/javascript'],'/vendor/leaflet.css':['../node_modules/leaflet/dist/leaflet.css','text/css']};
       if(method!=='GET' || !assets[path])return send(404,{error:'Não encontrado.'});
       const [file,type]=assets[path]; try{const data=await readFile(new URL(file,import.meta.url));res.writeHead(200,{'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')});res.end(data);}catch{return send(404,{error:'Recurso ausente; instale dependências para habilitar mapa.'});}
     }catch(e){
+      if(e.status===409)return send(409,{error:e.message});
       if(e.code==='23505' || e.message==='duplicate')return send(409,{error:e.constraint?.includes('app_users')?'E-mail já cadastrado.':e.constraint==='devices_name'?'Nome já cadastrado. Escolha outro ou deixe automático.':'Patrimônio já cadastrado.'});
       if(e.message==='body')return send(413,{error:'Corpo muito grande.'});
       if(!e.code && !e.stack?.includes('node_modules'))return send(400,{error:e.message});
       console.error('request failed',e.code??'internal');return send(500,{error:'Erro interno.'});
     }
   });
+  server.on('upgrade',(req,socket,head)=>{if(!limit('ws:'+req.socket.remoteAddress,120)){socket.destroy();return;}void relay.upgrade(req,socket,head);});
+  const close=server.close.bind(server);server.close=(callback)=>{relay.close();server.closeIdleConnections();return close(callback);};
   server.requestTimeout=15000;server.headersTimeout=10000;
   return server;
 }
@@ -199,7 +267,7 @@ if(process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]) {
   if(!['memory','postgres'].includes(e.STORE??'postgres'))throw Error('STORE inválido.');
   if(production && e.STORE==='memory')throw Error('Produção exige PostgreSQL.');
   const store=e.STORE==='memory'?new MemoryStore():new PgStore((await import('./db.mjs')).createPool(e));
-  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',remoteAccessKey:e.REMOTE_ACCESS_KEY,geocoderUrl:e.GEOCODER_URL,geocoderEnabled:e.GEOCODER_ENABLED!=='false',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
+  const server=await createApp({password:e.ADMIN_PASSWORD,email:e.ADMIN_EMAIL??'admin@empresa.local',origin:e.PUBLIC_ORIGIN??e.RENDER_EXTERNAL_URL??'http://localhost:3000',production,store:e.STORE??'postgres',remoteAccessKey:e.REMOTE_ACCESS_KEY,installerEnabled:e.INSTALLER_ENABLED!=='false',remoteDefault:e.REMOTE_ACCESS_ENABLED==='true'?{enabled:true,provider:'ultravnc',scope:e.REMOTE_SCOPE??'internet',unattended:true}:null,geocoderUrl:e.GEOCODER_URL,geocoderEnabled:e.GEOCODER_ENABLED!=='false',onlineSeconds:Number(e.ONLINE_SECONDS??180)},store);
   server.listen(Number(e.PORT??3000),e.HOST??'127.0.0.1',()=>console.log(`Spasso TI: ${e.PUBLIC_ORIGIN}; armazenamento ${e.STORE??'postgres'}`));
   for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(async()=>{await store.close();process.exit(0);}));
 }
