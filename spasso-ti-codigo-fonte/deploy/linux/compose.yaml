@@ -1,0 +1,82 @@
+name: spasso-ti
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: assettrack
+      POSTGRES_USER: assettrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Execute SPASSO-LINUX.sh configurar}
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U assettrack -d assettrack']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  app:
+    build:
+      context: ../..
+      args:
+        PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Configure o endereco HTTPS}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+      STORE: postgres
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      REMOTE_ACCESS_KEY: ${REMOTE_ACCESS_KEY}
+      REMOTE_ACCESS_ENABLED: 'true'
+      REMOTE_SCOPE: internet
+      DATABASE_URL: postgresql://assettrack:${POSTGRES_PASSWORD}@db:5432/assettrack
+      ONLINE_SECONDS: 180
+    ports:
+      - '127.0.0.1:3000:3000'
+    networks: [default, database]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 300s
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.7
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [default]
+  https:
+    image: caddy:2
+    profiles: [direct]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ADMIN_EMAIL}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy_config:/config
+    networks: [default]
+    depends_on: [app]
+volumes:
+  database:
+  certificates:
+  caddy_config:
+networks:
+  database:
+    internal: true

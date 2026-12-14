@@ -7,7 +7,7 @@ using SpassoTI.Shared;
 namespace SpassoTI.Service;
 internal static class RemoteAccessSync
 {
- private sealed class Policy { public Policy() {} public bool Enabled { get; set; } public string Provider { get; set; } = ""; public string Revision { get; set; } = ""; public string Password { get; set; } = ""; public string Server { get; set; } = ""; public string Relay { get; set; } = ""; public string Key { get; set; } = ""; }
+ private sealed class Policy { public Policy() {} public bool Enabled { get; set; } public string Provider { get; set; } = ""; public string Scope { get; set; } = "lan"; public string Revision { get; set; } = ""; public string Password { get; set; } = ""; public string Server { get; set; } = ""; public string Relay { get; set; } = ""; public string Key { get; set; } = ""; }
  private static readonly string Marker=Path.Combine(MachineConfig.DataFolder,"remote-access-revision.txt");
  internal static string LastState { get; private set; } = "starting";
  internal static string LastError { get; private set; } = "";
@@ -22,7 +22,7 @@ internal static class RemoteAccessSync
   if(!policy.Enabled){try{UltraVncProvision.StopOwned();}catch{}}
   if(policy.Provider=="ultravnc"){
    if(!policy.Enabled){UltraVncProvision.StopOwned();LastState="disabled";return true;}
-   try{LastState="configuring";await UltraVncProvision.Apply(policy.Password,ct);var addresses=UltraVnc.Addresses();UltraVncProvision.Stage="network_unavailable";if(addresses.Length==0)throw new IOException("Nenhum IP privado disponível.");UltraVncProvision.Stage="confirmation_failed";await Call(client,config,"confirm",new{revision=policy.Revision,provider="ultravnc",encryption="SecureVNC",addresses},ct);LastState="ready";LastError="";return true;}
+   try{LastState="configuring";await UltraVncProvision.Apply(policy.Password,policy.Scope=="internet",ct);var addresses=UltraVnc.Addresses();UltraVncProvision.Stage="network_unavailable";if(addresses.Length==0&&policy.Scope!="internet")throw new IOException("Nenhum IP privado disponível.");UltraVncProvision.Stage="confirmation_failed";await Call(client,config,"confirm",new{revision=policy.Revision,provider="ultravnc",transport=policy.Scope=="internet"?"relay":"lan",encryption=policy.Scope=="internet"?"TLSRelay":"SecureVNC",addresses},ct);LastState="ready";LastError="";return true;}
    catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
    catch{try{UltraVncProvision.StopOwned();}catch{}LastState="error";LastError=UltraVncProvision.Stage;try{await Call(client,config,"error",new{revision=policy.Revision,error=LastError},ct);}catch{}return false;}
   }
@@ -71,7 +71,7 @@ internal static class RemoteAccessSync
   catch{try{if(!process.HasExited)process.Kill();}catch{}throw;}
  }
  private static async Task<Policy?> Call(HttpClient client,MachineConfig config,string action,object body,CancellationToken ct){
-  using var request=new HttpRequestMessage(HttpMethod.Post,new Uri(config.Validate(),"/api/agent/remote-access/"+action));request.Headers.Add("X-Spasso-Remote-Provider","ultravnc");request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",config.DeviceToken);request.Content=JsonContent.Create(body,options:Protocol.Json);
+  using var request=new HttpRequestMessage(HttpMethod.Post,new Uri(config.Validate(),"/api/agent/remote-access/"+action));request.Headers.Add("X-Spasso-Remote-Provider","ultravnc");request.Headers.Add("X-Spasso-Agent-Version","0.12.0");request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",config.DeviceToken);request.Content=JsonContent.Create(body,options:Protocol.Json);
   using var response=await client.SendAsync(request,ct);if(response.StatusCode==System.Net.HttpStatusCode.NotFound){if(action=="provision")return null;throw new IOException("Confirmação remota indisponível no portal.");}response.EnsureSuccessStatusCode();if(action=="provision")return await response.Content.ReadFromJsonAsync<Policy>(Protocol.Json,ct);if(action=="confirm"){using var receipt=await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct),cancellationToken:ct);if(!receipt.RootElement.TryGetProperty("ok",out var ok)||ok.ValueKind!=JsonValueKind.True)throw new IOException("O portal não confirmou a configuração remota.");}return new Policy();
  }
 }
