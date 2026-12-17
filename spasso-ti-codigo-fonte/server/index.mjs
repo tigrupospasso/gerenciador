@@ -143,7 +143,7 @@ export async function createApp(config, store) {
           if(method==='POST')return send(201,await quotations.create(await body(),currentUser));
           return send(405,{error:'Método inválido.'});
         }
-        const qm=path.match(/^\/api\/quotations\/([a-f0-9-]{36})(?:\/(items|refresh|excel)(?:\/([a-f0-9-]{36}))?)?$/);
+        const qm=path.match(/^\/api\/quotations\/([a-f0-9-]{36})(?:\/(items|refresh|excel|duplicate|status)(?:\/([a-f0-9-]{36}))?)?$/);
         if(qm){
           const [,id,action,itemId]=qm;
           if(method==='GET'&&(!action||action==='excel')){
@@ -154,7 +154,9 @@ export async function createApp(config, store) {
           if(currentUser.role!=='admin')return send(403,{error:'Somente administradores podem alterar cotações.'});
           if(!['POST','DELETE'].includes(method))return send(405,{error:'Método inválido.'});
           const b=await body();let q;
-          if(!action&&method==='POST')q=await quotations.update(id,b);
+          if(action==='duplicate'&&method==='POST'){q=await quotations.duplicate(id,currentUser);return q?send(201,q):send(404,{error:'Cotação não encontrada.'});}
+          if(action==='status'&&method==='POST')q=await quotations.setStatus(id,b);
+          else if(!action&&method==='POST')q=await quotations.update(id,b);
           else if(!action&&method==='DELETE'){const removed=await quotations.remove(id,b.revision);return removed?send(200,{ok:true}):send(404,{error:'Cotação não encontrada.'});}
           else if(action==='items'&&!itemId&&method==='POST'){
             if(!limit('quote-fetch:'+currentUser.id,20))return send(429,{error:'Aguarde um minuto antes de consultar mais lojas.'});
